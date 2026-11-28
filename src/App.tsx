@@ -14,13 +14,16 @@ import { MatchupsView } from './components/MatchupsView';
 import { NotificationsView } from './components/NotificationsView';
 import { PostGameReviewModal } from './components/PostGameReviewModal';
 import { ToastStack } from './components/ToastStack';
+import { useDDragonCatalog } from './hooks/useDDragon';
 import { useDisciplineStore } from './hooks/useDisciplineStore';
+import { isTauriRuntime } from './services/tauriBridge';
 import type { AppView } from './types/discipline';
 import { formatGameTime, getDueMatchups } from './utils/disciplineEngine';
 import { installFormAriaSync } from './utils/formAriaSync';
 
 export default function App() {
-  const store = useDisciplineStore();
+  const { catalog } = useDDragonCatalog();
+  const store = useDisciplineStore(catalog);
   const [view, setView] = useState<AppView>('dashboard');
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const [prefillMatchup, setPrefillMatchup] = useState<{
@@ -32,7 +35,15 @@ export default function App() {
     return installFormAriaSync(document);
   }, []);
 
+  // Automatically jump into Live Game HUD when Riot Live Client 127.0.0.1:2999 detects an active game
+  useEffect(() => {
+    if (store.liveTelemetry?.inGame && view === 'dashboard') {
+      setView('live');
+    }
+  }, [store.liveTelemetry?.inGame, view]);
+
   const dueMatchupsCount = getDueMatchups(store.state.matchups).length;
+  const desktopMode = isTauriRuntime();
 
   const launchInHud = (myChampionId: string, enemyChampionName: string, matchupId?: string) => {
     store.setLiveSession((prev) => ({
@@ -60,8 +71,12 @@ export default function App() {
       id: 'live',
       label: 'Live Game HUD',
       icon: <Radio size={17} aria-hidden="true" />,
-      badge: store.liveSession.isRunning ? formatGameTime(store.liveSession.elapsedSec) : undefined,
-      badgeLive: store.liveSession.isRunning,
+      badge: store.liveTelemetry?.inGame
+        ? `LIVE ${formatGameTime(store.liveSession.elapsedSec)}`
+        : store.liveSession.isRunning
+          ? formatGameTime(store.liveSession.elapsedSec)
+          : undefined,
+      badgeLive: Boolean(store.liveTelemetry?.inGame || store.liveSession.isRunning),
     },
     {
       id: 'champions',
@@ -93,7 +108,7 @@ export default function App() {
           </div>
           <div>
             <div className="brand-name">DisciplineGG</div>
-            <div className="brand-sub">Mid Lane Fundamentals</div>
+            <div className="brand-sub">{desktopMode ? 'Desktop Rust HUD' : 'Mid Lane Fundamentals'}</div>
           </div>
         </div>
 
@@ -127,23 +142,34 @@ export default function App() {
         <div className="sidebar-footer">
           <div className="mini-status-card stack-sm">
             <div className="mini-status-row">
-              <span style={{ color: 'var(--text-muted)' }}>Live Clock</span>
-              <strong className="tabular">
-                {store.liveSession.isRunning
-                  ? formatGameTime(store.liveSession.elapsedSec)
-                  : 'Standby'}
+              <span style={{ color: 'var(--text-muted)' }}>Live Client</span>
+              <strong style={{ color: store.liveTelemetry?.inGame ? 'var(--teal)' : 'var(--text-muted)' }}>
+                {store.liveTelemetry?.inGame
+                  ? '2999 Synced'
+                  : desktopMode
+                    ? 'Listening'
+                    : 'Manual Web'}
               </strong>
             </div>
             <div className="mini-status-row">
-              <span style={{ color: 'var(--text-muted)' }}>Audio Cues</span>
-              <strong style={{ color: store.state.settings.soundEnabled ? 'var(--teal)' : 'var(--text-muted)' }}>
-                {store.state.settings.soundEnabled ? 'Armed' : 'Muted'}
+              <span style={{ color: 'var(--text-muted)' }}>Patch Data</span>
+              <strong className="tabular" style={{ color: catalog ? 'var(--gold)' : 'var(--text-muted)' }}>
+                {catalog ? `v${catalog.version}` : 'Offline'}
               </strong>
             </div>
             <div className="mini-status-row">
               <span style={{ color: 'var(--text-muted)' }}>OS Alerts</span>
-              <strong style={{ color: store.browserPerm === 'granted' && store.state.settings.browserEnabled ? 'var(--teal)' : 'var(--gold)' }}>
-                {store.browserPerm === 'granted' && store.state.settings.browserEnabled ? 'Enabled' : 'Click to Arm'}
+              <strong
+                style={{
+                  color:
+                    store.browserPerm === 'granted' && store.state.settings.browserEnabled
+                      ? 'var(--teal)'
+                      : 'var(--gold)',
+                }}
+              >
+                {store.browserPerm === 'granted' && store.state.settings.browserEnabled
+                  ? 'Armed'
+                  : 'Click to Arm'}
               </strong>
             </div>
           </div>
@@ -156,13 +182,31 @@ export default function App() {
             champions={store.state.champions}
             matchups={store.state.matchups}
             reviews={store.state.reviews}
+            catalog={catalog}
+            linkedAccount={store.state.linkedRiotAccount}
+            riotStatus={store.riotStatus}
+            riotBusy={store.riotBusy}
+            riotError={store.riotError}
             browserPerm={store.browserPerm}
             browserEnabled={store.state.settings.browserEnabled}
             onEnableNotifications={() => void store.enableBrowserNotifications()}
+            onLinkRiotAccount={store.linkRiotAccount}
+            onUnlinkRiotAccount={store.unlinkRiotAccount}
+            onDetectLiveMatch={async () => {
+              const found = await store.detectLiveSpectatorMatch();
+              if (found) setView('live');
+            }}
+            onSyncLatestAudit={async () => {
+              const audit = await store.syncLatestMatchAudit();
+              if (audit) setReviewModalOpen(true);
+            }}
             onNavigate={setView}
             onLaunchMatchup={launchInHud}
             onReviewMatchup={store.markMatchupReviewed}
-            onOpenPostGameModal={() => setReviewModalOpen(true)}
+            onOpenPostGameModal={() => {
+              store.setLastAudit(null);
+              setReviewModalOpen(true);
+            }}
           />
         ) : null}
 
@@ -171,6 +215,8 @@ export default function App() {
             champions={store.state.champions}
             matchups={store.state.matchups}
             liveCues={store.state.liveCues}
+            catalog={catalog}
+            liveTelemetry={store.liveTelemetry}
             session={store.liveSession}
             onUpdateSession={store.setLiveSession}
             onTriggerLevel6={store.triggerLevel6Reached}
@@ -187,6 +233,7 @@ export default function App() {
         {view === 'champions' ? (
           <ChampionsView
             champions={store.state.champions}
+            catalog={catalog}
             onUpsertChampion={store.upsertChampion}
             onDeleteChampion={store.deleteChampion}
             onLaunchChampion={(championId) => {
@@ -200,6 +247,7 @@ export default function App() {
           <MatchupsView
             champions={store.state.champions}
             matchups={store.state.matchups}
+            catalog={catalog}
             prefillNewMatchup={prefillMatchup}
             onClearPrefill={() => setPrefillMatchup(null)}
             onUpsertMatchup={store.upsertMatchup}
@@ -235,6 +283,8 @@ export default function App() {
         onClose={() => setReviewModalOpen(false)}
         champions={store.state.champions}
         matchups={store.state.matchups}
+        catalog={catalog}
+        audit={store.lastAudit}
         session={store.liveSession}
         onSubmit={(payload) => {
           store.logGameReview(payload);

@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { findItemInCatalog, type DDragonCatalog } from '../services/ddragon';
+import type { MatchAuditSummary } from '../services/tauriBridge';
 import type {
   ActiveLiveSession,
   ChampionProfile,
@@ -18,6 +20,8 @@ interface PostGameReviewModalProps {
   onClose: () => void;
   champions: ChampionProfile[];
   matchups: MatchupNote[];
+  catalog: DDragonCatalog | null;
+  audit: MatchAuditSummary | null;
   session: ActiveLiveSession;
   onSubmit: (data: {
     myChampionId: string;
@@ -45,6 +49,8 @@ export function PostGameReviewModal({
   onClose,
   champions,
   matchups,
+  catalog,
+  audit,
   session,
   onSubmit,
 }: PostGameReviewModalProps) {
@@ -65,8 +71,31 @@ export function PostGameReviewModal({
       setMyChampionId(session.myChampionId);
       setEnemyChampionName(session.enemyChampionName);
       setKeyLesson('');
+      if (audit) {
+        setOutcome(audit.win ? 'Win' : 'Loss');
+        setRatings({
+          level6Discipline: audit.diedNearLevel6
+            ? 'missed'
+            : audit.level6AtSec && audit.enemyLevel6AtSec && audit.level6AtSec <= audit.enemyLevel6AtSec
+              ? 'executed'
+              : 'partial',
+          firstItemWindow:
+            audit.firstItemWindowTakedowns + audit.firstItemWindowObjectives > 0
+              ? 'executed'
+              : audit.firstItemAtSec
+                ? 'partial'
+                : 'missed',
+          matchupScript: audit.csAt10 >= 70 ? 'executed' : audit.csAt10 >= 55 ? 'partial' : 'missed',
+          resetAndComposure:
+            audit.unspentGoldDeaths.length === 0
+              ? 'executed'
+              : audit.unspentGoldDeaths.length === 1
+                ? 'partial'
+                : 'missed',
+        });
+      }
     }
-  }, [open, session.myChampionId, session.enemyChampionName]);
+  }, [open, session.myChampionId, session.enemyChampionName, audit]);
 
   const linkedMatchup = matchups.find(
     (m) =>
@@ -131,6 +160,35 @@ export function PostGameReviewModal({
             <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{grade.label}</div>
           </div>
         </div>
+
+        {audit ? (
+          <div className="info-block stack-sm" style={{ borderColor: 'var(--teal)' }}>
+            <div className="info-block-label" style={{ color: 'var(--teal)' }}>
+              Objective Riot Match-V5 Timeline Audit ({audit.matchId})
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
+              <span className="pill pill-muted tabular">
+                KDA {audit.kills}/{audit.deaths}/{audit.assists}
+              </span>
+              <span className="pill pill-muted tabular">
+                CS@10: {audit.csAt10} · CS@14: {audit.csAt14}
+              </span>
+              <span className={`pill tabular ${audit.diedNearLevel6 ? 'pill-danger' : 'pill-gold'}`}>
+                Lvl 6: {audit.level6AtSec ? formatGameTime(audit.level6AtSec) : '—'} vs Enemy{' '}
+                {audit.enemyLevel6AtSec ? formatGameTime(audit.enemyLevel6AtSec) : '—'}
+                {audit.diedNearLevel6 ? ' (Died near 6!)' : ''}
+              </span>
+              <span className="pill pill-teal tabular">
+                1st Item: {findItemInCatalog(catalog, audit.firstItemId ?? undefined)?.name ?? 'Core'} @{' '}
+                {audit.firstItemAtSec ? formatGameTime(audit.firstItemAtSec) : '—'} · Window:{' '}
+                {audit.firstItemWindowTakedowns} KP / {audit.firstItemWindowObjectives} Obj
+              </span>
+              <span className={`pill tabular ${audit.unspentGoldDeaths.length > 0 ? 'pill-danger' : 'pill-success'}`}>
+                Unspent-Gold Deaths (≥1200g): {audit.unspentGoldDeaths.length}
+              </span>
+            </div>
+          </div>
+        ) : null}
 
         <div className="form-grid">
           <div className="field">

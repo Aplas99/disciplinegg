@@ -11,6 +11,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { findChampionInCatalog, type DDragonCatalog } from '../services/ddragon';
 import type { ChampionProfile, MatchupNote, MatchupThreatTier } from '../types/discipline';
 import { getDueMatchups } from '../utils/disciplineEngine';
 import { ModalDialog } from './ModalDialog';
@@ -18,6 +19,7 @@ import { ModalDialog } from './ModalDialog';
 interface MatchupsViewProps {
   champions: ChampionProfile[];
   matchups: MatchupNote[];
+  catalog: DDragonCatalog | null;
   prefillNewMatchup?: { myChampionId: string; enemyChampionName: string } | null;
   onClearPrefill: () => void;
   onUpsertMatchup: (matchup: MatchupNote) => void;
@@ -51,6 +53,7 @@ function createEmptyMatchup(defaultChampId: string, enemyName = ''): MatchupNote
 export function MatchupsView({
   champions,
   matchups,
+  catalog,
   prefillNewMatchup,
   onClearPrefill,
   onUpsertMatchup,
@@ -193,6 +196,8 @@ export function MatchupsView({
       <div className="grid-2">
         {filtered.map((m) => {
           const myChamp = champMap.get(m.myChampionId);
+          const myDd = findChampionInCatalog(catalog, myChamp?.name);
+          const enemyDd = findChampionInCatalog(catalog, m.enemyChampionName);
           const isDue = dueIds.has(m.id);
 
           return (
@@ -204,9 +209,11 @@ export function MatchupsView({
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.65rem' }}>
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                    {myDd ? <img src={myDd.iconUrl} alt="" className="champ-avatar" /> : null}
                     <h2 style={{ fontSize: '1.1rem', fontWeight: 800 }}>
                       {myChamp?.name ?? m.myChampionId} vs {m.enemyChampionName}
                     </h2>
+                    {enemyDd ? <img src={enemyDd.iconUrl} alt="" className="champ-avatar" /> : null}
                     <span
                       className={`pill ${
                         m.threatTier === 'Respect' || m.threatTier === 'Volatile'

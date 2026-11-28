@@ -1,4 +1,9 @@
 import type { NotificationLogItem, NotificationSettings } from '../types/discipline';
+import {
+  isTauriRuntime,
+  requestNativeDesktopNotificationPermission,
+  sendNativeDesktopNotification,
+} from './tauriBridge';
 
 export type SoundKind = NotificationLogItem['severity'];
 
@@ -79,6 +84,9 @@ export function speakCue(text: string, volume = 0.7): void {
 }
 
 export function getBrowserNotificationPermission(): NotificationPermission | 'unsupported' {
+  if (isTauriRuntime()) {
+    return 'granted';
+  }
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return 'unsupported';
   }
@@ -88,6 +96,9 @@ export function getBrowserNotificationPermission(): NotificationPermission | 'un
 export async function requestBrowserNotificationPermission(): Promise<
   NotificationPermission | 'unsupported'
 > {
+  if (isTauriRuntime()) {
+    return requestNativeDesktopNotificationPermission();
+  }
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return 'unsupported';
   }
@@ -100,6 +111,9 @@ export async function requestBrowserNotificationPermission(): Promise<
 }
 
 export async function sendBrowserNotification(title: string, body: string, tag?: string): Promise<boolean> {
+  if (isTauriRuntime()) {
+    return sendNativeDesktopNotification(title, body);
+  }
   if (typeof window === 'undefined' || !('Notification' in window)) return false;
   if (Notification.permission !== 'granted') return false;
 

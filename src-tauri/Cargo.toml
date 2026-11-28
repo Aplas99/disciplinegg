@@ -1,0 +1,23 @@
+[package]
+name = "disciplinegg"
+version = "1.5.0"
+description = "DisciplineGG — Fast desktop-first League of Legends learning accountability app"
+authors = ["DisciplineGG"]
+edition = "2021"
+
+[lib]
+name = "disciplinegg_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-notification = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+tokio = { version = "1", features = ["time", "macros", "rt-multi-thread"] }
+dotenvy = "0.15"
+urlencoding = "2"

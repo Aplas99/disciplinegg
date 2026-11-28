@@ -64,7 +64,7 @@ describe('disciplineEngine', () => {
   });
 
   it('evaluates spaced repetition matchups and updates review schedule', () => {
-    const now = new Date('2026-11-27T12:00:00.000Z');
+    const now = new Date();
     const due = getDueMatchups(SEED_MATCHUPS, now);
     expect(due.length).toBeGreaterThanOrEqual(1);
 

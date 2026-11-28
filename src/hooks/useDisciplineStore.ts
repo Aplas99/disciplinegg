@@ -1,11 +1,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { INITIAL_DISCIPLINE_STATE } from '../data/midPoolSeed';
 import {
+  findChampionInCatalog,
+  normalizeChampName,
+  type DDragonCatalog,
+} from '../services/ddragon';
+import {
   getBrowserNotificationPermission,
   requestBrowserNotificationPermission,
   triggerMultiChannelAlert,
 } from '../services/notifications';
 import { loadDisciplineState, saveDisciplineState } from '../services/storage';
+import {
+  fetchLatestMatchAudit,
+  fetchLiveSpectator,
+  getLiveClientSnapshot,
+  getRiotStatus,
+  isTauriRuntime,
+  lookupRiotAccount,
+  subscribeLiveClientUpdates,
+  type LiveClientSnapshot,
+  type MatchAuditSummary,
+  type RiotStatus,
+} from '../services/tauriBridge';
 import type {
   ActiveLiveSession,
   ChampionProfile,
@@ -32,12 +49,70 @@ export interface ToastItem {
   createdAt: number;
 }
 
-export function useDisciplineStore() {
+function buildStarterChampionProfile(
+  name: string,
+  title: string,
+  tags: string[]
+): ChampionProfile {
+  const id = normalizeChampName(name) || `champ-${Date.now()}`;
+  const isAssassin = tags.includes('Assassin');
+  const isFighter = tags.includes('Fighter');
+  return {
+    id,
+    name,
+    title: title || 'Mid Lane Pick',
+    role: 'Mid',
+    archetype: tags.slice(0, 2).join(' / ') || 'Mid Laner',
+    accentColor: isAssassin ? '#f43f5e' : isFighter ? '#0ac8b9' : '#d4aa4d',
+    masteryLevel: 2,
+    winCondition: `Auto-imported ${name} profile from Riot Data Dragon. Customize your win condition and spike timings after your first game.`,
+    levels1to5Plan:
+      'Contest wave priority cleanly on Waves 1–3, track enemy jungler at 3:15, and preserve HP for Level 6.',
+    keyCooldowns: ['Check official Data Dragon Q/W/E/R cooldowns in Live HUD'],
+    level6Spike: {
+      archetype: isAssassin ? 'Kill Threat' : 'Skirmish Turn',
+      powerRating: 4,
+      typicalTimingSec: 325,
+      waveCondition: 'Hit Level 6 on Wave 6 first melee (~5:25). Track XP race against enemy mid.',
+      lethalThreshold: 'Check enemy HP & summoner spells before committing ultimate.',
+      executionCombo: 'Hold primary CC / mobility until enemy commits or steps into choke.',
+      respectRule: 'If behind in XP on Wave 5–6, concede push and respect enemy Flash+R range.',
+    },
+    firstItemWindow: {
+      itemName: isAssassin ? 'Hubris' : 'Blackfire Torch',
+      goldCost: 2800,
+      componentSpike: isAssassin ? 'Serrated Dirk (1000g)' : 'Lost Chapter (1200g)',
+      targetTimingSec: 630,
+      windowDurationSec: 150,
+      fightCondition:
+        'Immediately shove mid after completing your 1st core item and force a river skirmish or objective setup.',
+      objectivePriority: 'Voidgrubs / 2nd Dragon vision & skirmish tempo.',
+      resetDisciplineRule:
+        'Never attend a river fight sitting on 1,200g+ unspent gold — crash cannon wave and recall first.',
+    },
+    disciplineRules: [
+      'Respect enemy primary cooldown before trading.',
+      'Recall cleanly on spike gold before contesting objectives.',
+    ],
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function useDisciplineStore(catalog: DDragonCatalog | null) {
   const [state, setState] = useState<DisciplineState>(() => loadDisciplineState());
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [browserPerm, setBrowserPerm] = useState<NotificationPermission | 'unsupported'>(() =>
     getBrowserNotificationPermission()
   );
+  const [riotStatus, setRiotStatus] = useState<RiotStatus>({
+    apiKeyConfigured: false,
+    keySource: '',
+    liveClientConnected: false,
+  });
+  const [liveTelemetry, setLiveTelemetry] = useState<LiveClientSnapshot | null>(null);
+  const [lastAudit, setLastAudit] = useState<MatchAuditSummary | null>(null);
+  const [riotBusy, setRiotBusy] = useState(false);
+  const [riotError, setRiotError] = useState<string | null>(null);
 
   const defaultChamp = state.champions[0];
   const defaultMatchup = state.matchups.find((m) => m.myChampionId === defaultChamp?.id);
@@ -72,8 +147,28 @@ export function useDisciplineStore() {
     }
   }, [state.settings.themePreference]);
 
+  // Enable OS notifications automatically in desktop mode
+  useEffect(() => {
+    if (isTauriRuntime()) {
+      setState((prev) =>
+        prev.settings.browserEnabled
+          ? prev
+          : { ...prev, settings: { ...prev.settings, browserEnabled: true } }
+      );
+    }
+  }, []);
+
   const settingsRef = useRef(state.settings);
   settingsRef.current = state.settings;
+
+  const championsRef = useRef(state.champions);
+  championsRef.current = state.champions;
+
+  const matchupsRef = useRef(state.matchups);
+  matchupsRef.current = state.matchups;
+
+  const catalogRef = useRef(catalog);
+  catalogRef.current = catalog;
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -104,7 +199,6 @@ export function useDisciplineStore() {
         notificationLog: [logItem, ...prev.notificationLog].slice(0, 60),
       }));
 
-      // Suppress visual toast when a modal dialog is open (modern-web-guidance)
       const modalOpen =
         typeof document !== 'undefined' && Boolean(document.querySelector('dialog:modal'));
       if (!modalOpen) {
@@ -132,9 +226,146 @@ export function useDisciplineStore() {
     []
   );
 
-  // Live Match Clock Ticker
+  // Ensure a champion exists in Vault (auto-creates a Data Dragon starter profile if new)
+  const ensureChampionProfile = useCallback((champName: string): string => {
+    const norm = normalizeChampName(champName);
+    const existing = championsRef.current.find(
+      (c) => normalizeChampName(c.name) === norm || normalizeChampName(c.id) === norm
+    );
+    if (existing) return existing.id;
+
+    const dd = findChampionInCatalog(catalogRef.current, champName);
+    const created = buildStarterChampionProfile(
+      dd?.name ?? champName,
+      dd?.title ?? 'Mid Lane Pick',
+      dd?.tags ?? []
+    );
+    setState((prev) => {
+      if (prev.champions.some((c) => c.id === created.id)) return prev;
+      return { ...prev, champions: [created, ...prev.champions] };
+    });
+    return created.id;
+  }, []);
+
+  // Poll Tauri Riot status & subscribe to local 127.0.0.1:2999 live client events
   useEffect(() => {
-    if (!liveSession.isRunning) return;
+    if (!isTauriRuntime()) return;
+
+    let unlisten: (() => void) | undefined;
+    let mounted = true;
+
+    const handleLiveSnapshot = (snap: LiveClientSnapshot) => {
+      if (!mounted) return;
+      setLiveTelemetry(snap.inGame ? snap : null);
+      setRiotStatus((prev) => ({ ...prev, liveClientConnected: snap.inGame }));
+
+      if (!snap.inGame || !snap.activeChampionName) return;
+
+      const myId = ensureChampionProfile(snap.activeChampionName);
+      const enemyName = snap.enemyLanerName || 'Enemy Mid';
+      const matched = matchupsRef.current.find(
+        (m) =>
+          m.myChampionId === myId &&
+          normalizeChampName(m.enemyChampionName) === normalizeChampName(enemyName)
+      );
+
+      setLiveSession((prev) => ({
+        ...prev,
+        myChampionId: myId,
+        enemyChampionName: enemyName,
+        matchupId: matched?.id,
+        elapsedSec: Math.floor(snap.gameTimeSec),
+        isRunning: true,
+        level6ReachedAtSec:
+          snap.level6JustReached && prev.level6ReachedAtSec === undefined
+            ? Math.floor(snap.gameTimeSec)
+            : prev.level6ReachedAtSec,
+        firstItemBoughtAtSec:
+          snap.firstItemJustBought && prev.firstItemBoughtAtSec === undefined
+            ? Math.floor(snap.gameTimeSec)
+            : prev.firstItemBoughtAtSec,
+      }));
+
+      if (snap.level6JustReached) {
+        const champ = championsRef.current.find((c) => c.id === myId);
+        void pushNotification({
+          title: `AUTO LEVEL 6 SPIKE • ${snap.activeChampionName}`,
+          body: matched
+            ? matched.level6Comparison
+            : champ?.level6Spike.executionCombo ?? 'Level 6 reached — execute your ultimate plan!',
+          voiceText: `Level six reached on ${snap.activeChampionName}. Execute your matchup ultimate rule.`,
+          severity: 'spike',
+          source: 'live-hud',
+          tag: 'auto-level6',
+        });
+      }
+
+      if (snap.firstItemJustBought) {
+        const champ = championsRef.current.find((c) => c.id === myId);
+        void pushNotification({
+          title: `1ST ITEM WINDOW OPEN • ${snap.firstItemJustBought.displayName}`,
+          body:
+            champ?.firstItemWindow.fightCondition ??
+            'Core item purchased! Shove mid, sweep river, and force a skirmish or objective.',
+          voiceText: `${snap.firstItemJustBought.displayName} purchased. First item fight window is open.`,
+          severity: 'window',
+          source: 'live-hud',
+          tag: 'auto-first-item',
+        });
+      }
+
+      if (snap.unspentGoldAlert) {
+        void pushNotification({
+          title: `Unspent Gold Alert (${Math.floor(snap.currentGold)}g)`,
+          body: 'You are sitting on 1,300g+ before your 1st item! Shove a cannon wave and recall cleanly before taking any river fight.',
+          voiceText: 'Unspent gold warning. Find a clean recall wave before fighting.',
+          severity: 'reminder',
+          source: 'live-hud',
+          tag: 'auto-unspent-gold',
+        });
+      }
+
+      if (snap.enemyItemJustBought && snap.enemyLanerName) {
+        void pushNotification({
+          title: `Enemy Spike: ${snap.enemyLanerName} bought ${snap.enemyItemJustBought.displayName}`,
+          body: `Respect ${snap.enemyLanerName}'s new damage spike (${snap.enemyItemJustBought.price}g) until you match their buy.`,
+          voiceText: `Enemy ${snap.enemyLanerName} bought ${snap.enemyItemJustBought.displayName}. Respect their spike.`,
+          severity: 'spike',
+          source: 'live-hud',
+          tag: `enemy-item-${snap.enemyItemJustBought.itemId}`,
+        });
+      }
+    };
+
+    getRiotStatus()
+      .then((status) => {
+        if (mounted) setRiotStatus(status);
+      })
+      .catch(() => undefined);
+
+    getLiveClientSnapshot()
+      .then((snap) => {
+        if (mounted && snap && snap.inGame) {
+          handleLiveSnapshot(snap);
+        }
+      })
+      .catch(() => undefined);
+
+    subscribeLiveClientUpdates(handleLiveSnapshot)
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => undefined);
+
+    return () => {
+      mounted = false;
+      unlisten?.();
+    };
+  }, [ensureChampionProfile, pushNotification]);
+
+  // Manual Live Match Clock Ticker (paused when Live Client 2999 is actively driving the clock)
+  useEffect(() => {
+    if (!liveSession.isRunning || liveTelemetry?.inGame) return;
     const interval = window.setInterval(() => {
       setLiveSession((prev) => {
         if (!prev.isRunning) return prev;
@@ -142,7 +373,7 @@ export function useDisciplineStore() {
       });
     }, 1000);
     return () => window.clearInterval(interval);
-  }, [liveSession.isRunning]);
+  }, [liveSession.isRunning, liveTelemetry?.inGame]);
 
   // Evaluate due Live Cues as clock advances
   useEffect(() => {
@@ -158,7 +389,7 @@ export function useDisciplineStore() {
     const matchup = state.matchups.find(
       (m) =>
         m.myChampionId === liveSession.myChampionId &&
-        m.enemyChampionName.toLowerCase() === liveSession.enemyChampionName.toLowerCase()
+        normalizeChampName(m.enemyChampionName) === normalizeChampName(liveSession.enemyChampionName)
     );
 
     setLiveSession((prev) => ({
@@ -205,7 +436,7 @@ export function useDisciplineStore() {
     pushNotification,
   ]);
 
-  // Background Scheduler for Daily & Interval Accountability Reminders (checks every 20s)
+  // Background Scheduler for Daily & Interval Accountability Reminders
   useEffect(() => {
     const checkReminders = () => {
       const now = new Date();
@@ -238,7 +469,152 @@ export function useDisciplineStore() {
     return () => window.clearInterval(timer);
   }, [state.reminders, pushNotification]);
 
-  // Actions
+  // Riot API Actions
+  const linkRiotAccount = useCallback(
+    async (gameName: string, tagLine: string, platform: string) => {
+      setRiotBusy(true);
+      setRiotError(null);
+      try {
+        const account = await lookupRiotAccount(gameName, tagLine, platform);
+        setState((prev) => ({
+          ...prev,
+          linkedRiotAccount: account,
+        }));
+        await pushNotification({
+          title: `Riot ID Linked: ${account.gameName}#${account.tagLine}`,
+          body: `Connected to ${account.platform.toUpperCase()} (${account.regionalRouting}). You can now detect live games and audit Match-V5 timelines.`,
+          severity: 'window',
+          source: 'system',
+        });
+        return account;
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setRiotError(msg);
+        throw err;
+      } finally {
+        setRiotBusy(false);
+      }
+    },
+    [pushNotification]
+  );
+
+  const unlinkRiotAccount = useCallback(() => {
+    setState((prev) => ({ ...prev, linkedRiotAccount: undefined }));
+    setRiotError(null);
+  }, []);
+
+  const detectLiveSpectatorMatch = useCallback(async () => {
+    const account = state.linkedRiotAccount;
+    if (!account) {
+      setRiotError('Link your Riot ID first to detect active matches.');
+      return null;
+    }
+    setRiotBusy(true);
+    setRiotError(null);
+    try {
+      const match = await fetchLiveSpectator(account.puuid, account.platform);
+      if (!match) {
+        setRiotError('No active match found on Riot Spectator-V5 right now.');
+        return null;
+      }
+      const myDd = findChampionInCatalog(catalogRef.current, match.myChampionId);
+      const myChampName = myDd?.name ?? `Champion ${match.myChampionId}`;
+      const myId = ensureChampionProfile(myChampName);
+
+      // Pick best enemy candidate (prefer one that already has a Mid matchup note, else first enemy)
+      const enemyNames = match.enemyParticipants.map(
+        (p) => findChampionInCatalog(catalogRef.current, p.championId)?.name ?? `Champion ${p.championId}`
+      );
+      const knownMatchupEnemy = enemyNames.find((en) =>
+        matchupsRef.current.some(
+          (m) =>
+            m.myChampionId === myId &&
+            normalizeChampName(m.enemyChampionName) === normalizeChampName(en)
+        )
+      );
+      const chosenEnemy = knownMatchupEnemy ?? enemyNames[2] ?? enemyNames[0] ?? 'Enemy Mid';
+      const matched = matchupsRef.current.find(
+        (m) =>
+          m.myChampionId === myId &&
+          normalizeChampName(m.enemyChampionName) === normalizeChampName(chosenEnemy)
+      );
+
+      setLiveSession((prev) => ({
+        ...prev,
+        myChampionId: myId,
+        enemyChampionName: chosenEnemy,
+        matchupId: matched?.id,
+        elapsedSec: match.gameLengthSec,
+        isRunning: true,
+        triggeredCueIds: state.liveCues
+          .filter((c) => c.triggerAtSec < match.gameLengthSec)
+          .map((c) => c.id),
+      }));
+
+      await pushNotification({
+        title: `Live Match Detected: ${myChampName} vs ${chosenEnemy}`,
+        body: `Synced from Riot Spectator-V5 (${match.gameMode}). Swap enemy in Live HUD if opponents flex lanes.`,
+        severity: 'window',
+        source: 'live-hud',
+      });
+
+      return { match, myId, chosenEnemy, enemyNames };
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setRiotError(msg);
+      return null;
+    } finally {
+      setRiotBusy(false);
+    }
+  }, [state.linkedRiotAccount, state.liveCues, ensureChampionProfile, pushNotification]);
+
+  const syncLatestMatchAudit = useCallback(async () => {
+    const account = state.linkedRiotAccount;
+    if (!account) {
+      setRiotError('Link your Riot ID first to audit Match-V5 timelines.');
+      return null;
+    }
+    setRiotBusy(true);
+    setRiotError(null);
+    try {
+      const audit = await fetchLatestMatchAudit(account.puuid, account.platform);
+      const myId = ensureChampionProfile(audit.championName);
+      const matched = matchupsRef.current.find(
+        (m) =>
+          m.myChampionId === myId &&
+          normalizeChampName(m.enemyChampionName) === normalizeChampName(audit.enemyChampionName)
+      );
+
+      setLastAudit(audit);
+      setLiveSession((prev) => ({
+        ...prev,
+        myChampionId: myId,
+        enemyChampionName: audit.enemyChampionName,
+        matchupId: matched?.id,
+        elapsedSec: audit.gameDurationSec,
+        isRunning: false,
+        level6ReachedAtSec: audit.level6AtSec ?? undefined,
+        firstItemBoughtAtSec: audit.firstItemAtSec ?? undefined,
+      }));
+
+      await pushNotification({
+        title: `Match-V5 Audit Imported: ${audit.championName} vs ${audit.enemyChampionName}`,
+        body: `${audit.win ? 'Win' : 'Loss'} (${audit.kills}/${audit.deaths}/${audit.assists}) · CS@10: ${audit.csAt10} · Unspent gold deaths: ${audit.unspentGoldDeaths.length}`,
+        severity: 'info',
+        source: 'system',
+      });
+
+      return audit;
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setRiotError(msg);
+      return null;
+    } finally {
+      setRiotBusy(false);
+    }
+  }, [state.linkedRiotAccount, ensureChampionProfile, pushNotification]);
+
+  // Core Actions
   const enableBrowserNotifications = useCallback(async () => {
     const perm = await requestBrowserNotificationPermission();
     setBrowserPerm(perm);
@@ -248,8 +624,8 @@ export function useDisciplineStore() {
         settings: { ...prev.settings, browserEnabled: true },
       }));
       await pushNotification({
-        title: 'Browser Notifications Active',
-        body: 'Level 6 power spikes, first-item fight windows, and study reminders will now alert you even on a second monitor.',
+        title: isTauriRuntime() ? 'Native Desktop Notifications Active' : 'Browser Notifications Active',
+        body: 'Level 6 power spikes, first-item fight windows, and study reminders will now alert you directly.',
         severity: 'window',
         source: 'system',
       });
@@ -429,6 +805,8 @@ export function useDisciplineStore() {
         };
       });
 
+      setLastAudit(null);
+
       void pushNotification({
         title: `Post-Game Grade Logged: ${disciplineScore}/100`,
         body:
@@ -444,13 +822,12 @@ export function useDisciplineStore() {
     [pushNotification]
   );
 
-  // Live session helpers
   const triggerLevel6Reached = useCallback(() => {
     const champ = state.champions.find((c) => c.id === liveSession.myChampionId);
     const matchup = state.matchups.find(
       (m) =>
         m.myChampionId === liveSession.myChampionId &&
-        m.enemyChampionName.toLowerCase() === liveSession.enemyChampionName.toLowerCase()
+        normalizeChampName(m.enemyChampionName) === normalizeChampName(liveSession.enemyChampionName)
     );
     setLiveSession((prev) => ({
       ...prev,
@@ -517,11 +894,22 @@ export function useDisciplineStore() {
     toasts,
     unreadCount,
     browserPerm,
+    riotStatus,
+    liveTelemetry,
+    lastAudit,
+    riotBusy,
+    riotError,
     liveSession,
     setLiveSession,
+    setLastAudit,
     dismissToast,
     pushNotification,
     enableBrowserNotifications,
+    linkRiotAccount,
+    unlinkRiotAccount,
+    detectLiveSpectatorMatch,
+    syncLatestMatchAudit,
+    ensureChampionProfile,
     updateSettings,
     upsertChampion,
     deleteChampion,

@@ -3,18 +3,26 @@ import {
   BellRing,
   BookOpen,
   CheckCircle2,
+  Cpu,
   Flame,
+  History,
+  Link2,
   Play,
+  Radar,
   RotateCcw,
   ShieldCheck,
   Swords,
+  Unlink,
   Zap,
 } from 'lucide-react';
 import { useState } from 'react';
+import { findChampionInCatalog, type DDragonCatalog } from '../services/ddragon';
+import { isTauriRuntime, type RiotStatus } from '../services/tauriBridge';
 import type {
   AppView,
   ChampionProfile,
   GameReviewEntry,
+  LinkedRiotAccount,
   MatchupNote,
 } from '../types/discipline';
 import {
@@ -28,22 +36,52 @@ interface DashboardViewProps {
   champions: ChampionProfile[];
   matchups: MatchupNote[];
   reviews: GameReviewEntry[];
+  catalog: DDragonCatalog | null;
+  linkedAccount?: LinkedRiotAccount;
+  riotStatus: RiotStatus;
+  riotBusy: boolean;
+  riotError: string | null;
   browserPerm: NotificationPermission | 'unsupported';
   browserEnabled: boolean;
   onEnableNotifications: () => void;
+  onLinkRiotAccount: (gameName: string, tagLine: string, platform: string) => Promise<unknown>;
+  onUnlinkRiotAccount: () => void;
+  onDetectLiveMatch: () => Promise<void>;
+  onSyncLatestAudit: () => Promise<void>;
   onNavigate: (view: AppView) => void;
   onLaunchMatchup: (myChampionId: string, enemyChampionName: string, matchupId?: string) => void;
   onReviewMatchup: (matchupId: string, cleanRecall: boolean) => void;
   onOpenPostGameModal: () => void;
 }
 
+const PLATFORMS = [
+  { id: 'na1', label: 'NA1' },
+  { id: 'euw1', label: 'EUW1' },
+  { id: 'eun1', label: 'EUN1' },
+  { id: 'kr', label: 'KR' },
+  { id: 'br1', label: 'BR1' },
+  { id: 'la1', label: 'LAN' },
+  { id: 'la2', label: 'LAS' },
+  { id: 'oc1', label: 'OCE' },
+  { id: 'jp1', label: 'JP1' },
+];
+
 export function DashboardView({
   champions,
   matchups,
   reviews,
+  catalog,
+  linkedAccount,
+  riotStatus,
+  riotBusy,
+  riotError,
   browserPerm,
   browserEnabled,
   onEnableNotifications,
+  onLinkRiotAccount,
+  onUnlinkRiotAccount,
+  onDetectLiveMatch,
+  onSyncLatestAudit,
   onNavigate,
   onLaunchMatchup,
   onReviewMatchup,
@@ -56,6 +94,11 @@ export function DashboardView({
   const [quickChampId, setQuickChampId] = useState(champions[0]?.id ?? 'ahri');
   const [quickEnemy, setQuickEnemy] = useState('Zed');
 
+  const [riotName, setRiotName] = useState('');
+  const [riotTag, setRiotTag] = useState('NA1');
+  const [riotPlatform, setRiotPlatform] = useState('na1');
+
+  const desktopMode = isTauriRuntime();
   const champMap = new Map(champions.map((c) => [c.id, c]));
 
   const handleQuickLaunch = (e: React.FormEvent) => {
@@ -68,24 +111,39 @@ export function DashboardView({
     onLaunchMatchup(quickChampId, quickEnemy.trim() || 'Enemy Mid', matched?.id);
   };
 
+  const handleLinkRiot = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!e.currentTarget.reportValidity()) return;
+    try {
+      await onLinkRiotAccount(riotName, riotTag, riotPlatform);
+      setRiotName('');
+    } catch {
+      // Error surfaced via riotError
+    }
+  };
+
+  const allEnemyOptions = catalog
+    ? catalog.champions.map((c) => c.name)
+    : Array.from(new Set(matchups.map((m) => m.enemyChampionName)));
+
   return (
     <div className="stack-lg">
       <div className="page-header">
         <div>
           <h1 className="page-title">Discipline Command Center</h1>
           <p className="page-subtitle">
-            Mid-Lane Accountability System — track Level 6 power spikes, 1st-item fight windows, and process over LP.
+            Mid-Lane Accountability System — Level 6 power spikes, 1st-item fight windows, and Riot telemetry.
           </p>
         </div>
         <div className="action-row">
           {browserPerm !== 'granted' || !browserEnabled ? (
             <button type="button" className="btn btn-teal" onClick={onEnableNotifications}>
               <BellRing size={16} aria-hidden="true" />
-              Enable Second-Monitor Alerts
+              {desktopMode ? 'Arm Desktop Alerts' : 'Enable Second-Monitor Alerts'}
             </button>
           ) : (
             <span className="pill pill-teal">
-              <BellRing size={13} aria-hidden="true" /> Alerts Armed
+              <BellRing size={13} aria-hidden="true" /> {desktopMode ? 'Desktop Alerts Armed' : 'Alerts Armed'}
             </span>
           )}
           <button type="button" className="btn" onClick={onOpenPostGameModal}>
@@ -98,6 +156,139 @@ export function DashboardView({
           </button>
         </div>
       </div>
+
+      {/* Riot API & Desktop Telemetry Bar */}
+      <section className="card card-accent-purple stack-sm">
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+            <Cpu size={18} color="var(--purple)" aria-hidden="true" />
+            <h2 className="card-title">Riot API & Live Client Integration</h2>
+            <span className={`pill ${desktopMode ? 'pill-teal' : 'pill-muted'}`}>
+              {desktopMode ? 'Tauri Rust Desktop' : 'Web Preview Mode'}
+            </span>
+            {catalog ? (
+              <span className="pill pill-gold tabular">Data Dragon {catalog.version}</span>
+            ) : null}
+            {desktopMode ? (
+              <span className={`pill ${riotStatus.apiKeyConfigured ? 'pill-success' : 'pill-danger'}`}>
+                {riotStatus.apiKeyConfigured
+                  ? `API Key Loaded (${riotStatus.keySource})`
+                  : 'No Key in .env'}
+              </span>
+            ) : null}
+            {desktopMode ? (
+              <span className={`pill ${riotStatus.liveClientConnected ? 'pill-teal' : 'pill-muted'}`}>
+                Live Client 2999: {riotStatus.liveClientConnected ? 'In Game' : 'Listening'}
+              </span>
+            ) : null}
+          </div>
+
+          {linkedAccount ? (
+            <div className="action-row">
+              <span className="pill pill-gold">
+                {linkedAccount.gameName}#{linkedAccount.tagLine} ({linkedAccount.platform.toUpperCase()})
+              </span>
+              <button
+                type="button"
+                className="btn btn-teal btn-sm"
+                disabled={riotBusy}
+                onClick={() => void onDetectLiveMatch()}
+              >
+                <Radar size={14} aria-hidden="true" /> Detect Live Match
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={riotBusy}
+                onClick={() => void onSyncLatestAudit()}
+              >
+                <History size={14} aria-hidden="true" /> Audit Latest Match
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={onUnlinkRiotAccount}
+                aria-label="Unlink Riot account"
+              >
+                <Unlink size={14} aria-hidden="true" />
+              </button>
+            </div>
+          ) : null}
+        </div>
+
+        {!linkedAccount ? (
+          <form
+            onSubmit={handleLinkRiot}
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'minmax(160px, 1.4fr) minmax(100px, 0.8fr) auto auto',
+              gap: '0.65rem',
+              alignItems: 'end',
+            }}
+          >
+            <div className="field">
+              <label htmlFor="riot-game-name">Riot Game Name</label>
+              <input
+                id="riot-game-name"
+                className="input"
+                required
+                placeholder="e.g. Faker"
+                value={riotName}
+                onChange={(e) => setRiotName(e.target.value)}
+                data-error="riot-name-err"
+              />
+              <span id="riot-name-err" className="error-msg">
+                Error: Enter your Riot Game Name.
+              </span>
+            </div>
+            <div className="field">
+              <label htmlFor="riot-tag">Tag</label>
+              <input
+                id="riot-tag"
+                className="input"
+                required
+                placeholder="NA1"
+                value={riotTag}
+                onChange={(e) => setRiotTag(e.target.value)}
+                data-error="riot-tag-err"
+              />
+              <span id="riot-tag-err" className="error-msg">
+                Error: Enter your Riot Tag.
+              </span>
+            </div>
+            <div className="field">
+              <label htmlFor="riot-platform">Region</label>
+              <select
+                id="riot-platform"
+                className="select"
+                value={riotPlatform}
+                onChange={(e) => setRiotPlatform(e.target.value)}
+              >
+                {PLATFORMS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button type="submit" className="btn btn-primary" disabled={riotBusy || !desktopMode}>
+              <Link2 size={15} aria-hidden="true" /> {riotBusy ? 'Linking...' : 'Link Riot ID'}
+            </button>
+          </form>
+        ) : null}
+
+        {!desktopMode ? (
+          <div style={{ fontSize: '0.79rem', color: 'var(--text-muted)' }}>
+            Data Dragon portraits &amp; cooldowns work in browser mode. Launch the desktop app (<code>npm run tauri:dev</code>) to use your <code>VITE_RGKEY</code> securely in Rust for Account-V1, Spectator-V5, Match-V5 Timeline audits, and automatic <code>127.0.0.1:2999</code> Live Client detection.
+          </div>
+        ) : null}
+
+        {riotError ? (
+          <div style={{ fontSize: '0.82rem', color: 'var(--danger)', fontWeight: 600 }}>
+            {riotError}
+          </div>
+        ) : null}
+      </section>
 
       {/* KPI Row */}
       <div className="grid-4">
@@ -119,7 +310,7 @@ export function DashboardView({
           <div className="stat-value tabular" style={{ color: 'var(--purple)' }}>
             {stats.level6ExecutionRate}%
           </div>
-          <div className="stat-sub">Wave 6 (~5:25) spike & ult discipline</div>
+          <div className="stat-sub">Wave 6 (~5:25) spike &amp; ult discipline</div>
         </div>
 
         <div className="card card-accent-teal">
@@ -127,7 +318,7 @@ export function DashboardView({
           <div className="stat-value tabular" style={{ color: 'var(--teal)' }}>
             {stats.firstItemExecutionRate}%
           </div>
-          <div className="stat-sub">Clean spike recall & tempo conversion</div>
+          <div className="stat-sub">Clean spike recall &amp; tempo conversion</div>
         </div>
 
         <div className="card">
@@ -148,7 +339,7 @@ export function DashboardView({
             <Swords size={18} color="var(--teal)" aria-hidden="true" />
             Pre-Game Matchup Lock-In
           </h2>
-          <span className="pill pill-teal">Loads Lvl 6 + 1st Item + Matchup Script</span>
+          <span className="pill pill-teal">All {allEnemyOptions.length} Champions Supported</span>
         </div>
         <div
           style={{
@@ -181,10 +372,10 @@ export function DashboardView({
               list="known-enemies"
               value={quickEnemy}
               onChange={(e) => setQuickEnemy(e.target.value)}
-              placeholder="e.g. Zed, Sylas, Syndra..."
+              placeholder="Search any League champion..."
             />
             <datalist id="known-enemies">
-              {Array.from(new Set(matchups.map((m) => m.enemyChampionName))).map((name) => (
+              {allEnemyOptions.map((name) => (
                 <option key={name} value={name} />
               ))}
             </datalist>
@@ -220,11 +411,17 @@ export function DashboardView({
             <div className="stack-sm">
               {dueMatchups.slice(0, 3).map((m) => {
                 const myChamp = champMap.get(m.myChampionId);
+                const myDd = findChampionInCatalog(catalog, myChamp?.name);
+                const enemyDd = findChampionInCatalog(catalog, m.enemyChampionName);
                 return (
                   <div key={m.id} className="info-block stack-sm">
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
-                      <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>
-                        {myChamp?.name ?? m.myChampionId} vs {m.enemyChampionName}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        {myDd ? <img src={myDd.iconUrl} alt="" className="champ-avatar" /> : null}
+                        <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>
+                          {myChamp?.name ?? m.myChampionId} vs {m.enemyChampionName}
+                        </div>
+                        {enemyDd ? <img src={enemyDd.iconUrl} alt="" className="champ-avatar" /> : null}
                       </div>
                       <span
                         className={`pill ${
@@ -299,16 +496,16 @@ export function DashboardView({
               <Flame size={13} aria-hidden="true" /> Pillar 2 · First Item Bought Fight Window (~09:30–12:00)
             </div>
             <p style={{ fontSize: '0.84rem' }}>
-              <strong>Never fight on unspent gold.</strong> Shove a cannon wave when approaching 2,600–3,000g, recall to finish your 1st core item, press <span className="kbd">I</span> in Live HUD, and spend the next <strong>2:30</strong> forcing skirmishes or objective vision while holding an item lead.
+              <strong>Never fight on unspent gold.</strong> Shove a cannon wave when approaching 2,600–3,000g, recall to finish your 1st core item, and spend the next <strong>2:30</strong> forcing skirmishes or objective vision while holding an item lead.
             </p>
           </div>
 
           <div className="info-block">
             <div className="info-block-label" style={{ color: 'var(--purple)' }}>
-              Pillar 3 & 4 · Champion Identity + Matchup Cooldown Discipline
+              Pillar 3 &amp; 4 · Live Cooldowns + Match-V5 Audit Loop
             </div>
             <p style={{ fontSize: '0.84rem' }}>
-              Track <strong>1 critical enemy cooldown</strong> every lane (e.g. Zed W 20s, Syndra E 17s, Ahri E 12s). After every game, log 1 concrete sentence into your matchup sheet so the same mistake never happens twice.
+              Check official Data Dragon Q/W/E/R cooldowns for any lane opponent before Wave 1, then run a post-game Match-V5 Timeline audit so every Level 6 miss or unspent-gold death turns into a concrete matchup rule.
             </p>
           </div>
         </section>

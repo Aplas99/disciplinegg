@@ -144,6 +144,14 @@ export interface ActiveLiveSession {
   triggeredCueIds: string[];
 }
 
+export interface LinkedRiotAccount {
+  puuid: string;
+  gameName: string;
+  tagLine: string;
+  platform: string;
+  regionalRouting: string;
+}
+
 export interface DisciplineState {
   champions: ChampionProfile[];
   matchups: MatchupNote[];
@@ -153,4 +161,5 @@ export interface DisciplineState {
   notificationLog: NotificationLogItem[];
   settings: NotificationSettings;
   dailyGoalGames: number;
+  linkedRiotAccount?: LinkedRiotAccount;
 }

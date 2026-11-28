@@ -6,6 +6,7 @@ import {
   Pause,
   Play,
   Plus,
+  Radio,
   RotateCcw,
   ShieldAlert,
   Sparkles,
@@ -14,6 +15,13 @@ import {
   Zap,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import {
+  findChampionInCatalog,
+  findItemInCatalog,
+  normalizeChampName,
+  type DDragonCatalog,
+} from '../services/ddragon';
+import type { LiveClientSnapshot } from '../services/tauriBridge';
 import type {
   ActiveLiveSession,
   ChampionProfile,
@@ -25,11 +33,14 @@ import {
   getFirstItemWindowStatus,
   parseGameTime,
 } from '../utils/disciplineEngine';
+import { EnemySpellStrip } from './EnemySpellStrip';
 
 interface LiveHudViewProps {
   champions: ChampionProfile[];
   matchups: MatchupNote[];
   liveCues: LiveCueRule[];
+  catalog: DDragonCatalog | null;
+  liveTelemetry: LiveClientSnapshot | null;
   session: ActiveLiveSession;
   onUpdateSession: React.Dispatch<React.SetStateAction<ActiveLiveSession>>;
   onTriggerLevel6: () => void;
@@ -43,6 +54,8 @@ export function LiveHudView({
   champions,
   matchups,
   liveCues,
+  catalog,
+  liveTelemetry,
   session,
   onUpdateSession,
   onTriggerLevel6,
@@ -59,8 +72,12 @@ export function LiveHudView({
   const matchup = matchups.find(
     (m) =>
       m.myChampionId === session.myChampionId &&
-      m.enemyChampionName.toLowerCase() === session.enemyChampionName.trim().toLowerCase()
+      normalizeChampName(m.enemyChampionName) === normalizeChampName(session.enemyChampionName)
   );
+
+  const myDd = findChampionInCatalog(catalog, champ?.name);
+  const enemyDd = findChampionInCatalog(catalog, session.enemyChampionName);
+  const firstItemDd = findItemInCatalog(catalog, champ?.firstItemWindow.itemName);
 
   const itemWindow = getFirstItemWindowStatus(
     champ,
@@ -78,7 +95,6 @@ export function LiveHudView({
       ? Math.max(0, session.enemyUltExpiresAtSec - session.elapsedSec)
       : 0;
 
-  // Global keyboard shortcuts when Live HUD is active (ignores inputs/textareas/selects/modals)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (document.querySelector('dialog:modal')) return;
@@ -150,6 +166,10 @@ export function LiveHudView({
     ? Math.max(0, champ.level6Spike.typicalTimingSec - session.elapsedSec)
     : 0;
 
+  const enemyOptions = catalog
+    ? catalog.champions.map((c) => c.name)
+    : Array.from(new Set(matchups.map((m) => m.enemyChampionName)));
+
   return (
     <div className="stack-lg">
       <div className="page-header">
@@ -157,8 +177,8 @@ export function LiveHudView({
           <h1 className="page-title">Second-Monitor Live Game HUD</h1>
           <p className="page-subtitle">
             Hotkeys: <span className="kbd">Space</span> Clock · <span className="kbd">6</span> Level 6 Hit ·{' '}
-            <span className="kbd">I</span> 1st Item Bought · <span className="kbd">F</span> Enemy Flash (5:00) ·{' '}
-            <span className="kbd">R</span> Enemy Ult (2:00)
+            <span className="kbd">I</span> 1st Item Bought · <span className="kbd">F</span> Manual Flash ·{' '}
+            <span className="kbd">R</span> Manual Ult
           </p>
         </div>
         <div className="action-row">
@@ -166,17 +186,53 @@ export function LiveHudView({
             <RotateCcw size={15} aria-hidden="true" /> Reset Clock
           </button>
           <button type="button" className="btn btn-primary" onClick={onOpenPostGameModal}>
-            <CheckCircle2 size={15} aria-hidden="true" /> End Game & Grade Discipline
+            <CheckCircle2 size={15} aria-hidden="true" /> End Game &amp; Grade Discipline
           </button>
         </div>
       </div>
+
+      {/* Live Client 127.0.0.1:2999 Active Telemetry Banner */}
+      {liveTelemetry?.inGame ? (
+        <div className="telemetry-strip" role="status">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+            <Radio size={18} color="var(--teal)" aria-hidden="true" />
+            <strong style={{ color: 'var(--teal)' }}>LIVE CLIENT 2999 SYNCED</strong>
+            <span className="pill pill-gold tabular">Lvl {liveTelemetry.activeLevel}</span>
+            <span className="pill pill-teal tabular">
+              Gold: {Math.floor(liveTelemetry.currentGold)}g
+            </span>
+            <span className="pill pill-muted">{liveTelemetry.gameMode}</span>
+          </div>
+          {liveTelemetry.enemyTeam.length > 0 ? (
+            <div className="action-row">
+              <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>Swap opponent:</span>
+              {liveTelemetry.enemyTeam.map((ep) => (
+                <button
+                  key={ep.championName}
+                  type="button"
+                  className={`btn btn-sm ${
+                    normalizeChampName(ep.championName) === normalizeChampName(session.enemyChampionName)
+                      ? 'btn-teal'
+                      : ''
+                  }`}
+                  onClick={() =>
+                    onUpdateSession((prev) => ({ ...prev, enemyChampionName: ep.championName }))
+                  }
+                >
+                  {ep.championName}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       {/* Matchup & Clock Strip */}
       <div className="card card-accent-gold">
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'minmax(220px, 1fr) auto',
+            gridTemplateColumns: 'minmax(240px, 1fr) auto',
             gap: '1.25rem',
             alignItems: 'center',
           }}
@@ -184,34 +240,44 @@ export function LiveHudView({
           <div className="form-grid">
             <div className="field">
               <label htmlFor="hud-my-champ">My Champion</label>
-              <select
-                id="hud-my-champ"
-                className="select"
-                value={session.myChampionId}
-                onChange={(e) =>
-                  onUpdateSession((prev) => ({ ...prev, myChampionId: e.target.value }))
-                }
-              >
-                {champions.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({c.archetype})
-                  </option>
-                ))}
-              </select>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                {myDd ? (
+                  <img src={myDd.iconUrl} alt={myDd.name} className="champ-avatar" />
+                ) : null}
+                <select
+                  id="hud-my-champ"
+                  className="select"
+                  value={session.myChampionId}
+                  onChange={(e) =>
+                    onUpdateSession((prev) => ({ ...prev, myChampionId: e.target.value }))
+                  }
+                >
+                  {champions.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} ({c.archetype})
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
             <div className="field">
               <label htmlFor="hud-enemy">Enemy Mid Laner</label>
-              <input
-                id="hud-enemy"
-                className="input"
-                list="hud-enemy-list"
-                value={session.enemyChampionName}
-                onChange={(e) =>
-                  onUpdateSession((prev) => ({ ...prev, enemyChampionName: e.target.value }))
-                }
-              />
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                {enemyDd ? (
+                  <img src={enemyDd.iconUrl} alt={enemyDd.name} className="champ-avatar" />
+                ) : null}
+                <input
+                  id="hud-enemy"
+                  className="input"
+                  list="hud-enemy-list"
+                  value={session.enemyChampionName}
+                  onChange={(e) =>
+                    onUpdateSession((prev) => ({ ...prev, enemyChampionName: e.target.value }))
+                  }
+                />
+              </div>
               <datalist id="hud-enemy-list">
-                {Array.from(new Set(matchups.map((m) => m.enemyChampionName))).map((name) => (
+                {enemyOptions.map((name) => (
                   <option key={name} value={name} />
                 ))}
               </datalist>
@@ -297,7 +363,11 @@ export function LiveHudView({
       {itemWindow.state === 'active' && champ ? (
         <div className="window-banner" role="status">
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
-            <Flame size={28} color="var(--teal)" aria-hidden="true" />
+            {firstItemDd ? (
+              <img src={firstItemDd.iconUrl} alt={firstItemDd.name} className="champ-avatar" />
+            ) : (
+              <Flame size={28} color="var(--teal)" aria-hidden="true" />
+            )}
             <div>
               <div style={{ fontWeight: 800, fontSize: '1.05rem', color: 'var(--teal)' }}>
                 1ST ITEM FIGHT WINDOW LIVE — {champ.firstItemWindow.itemName.toUpperCase()}
@@ -335,7 +405,7 @@ export function LiveHudView({
                 : 'Wave 6 Ready'}
           </div>
           <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-            {champ?.level6Spike.archetype ?? 'Power Spike'} · Fires spike cue
+            {champ?.level6Spike.archetype ?? 'Power Spike'} · Auto or hotkey
           </div>
         </button>
 
@@ -358,7 +428,7 @@ export function LiveHudView({
                 : champ?.firstItemWindow.itemName ?? 'Core Item'}
           </div>
           <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-            Starts {Math.round((champ?.firstItemWindow.windowDurationSec ?? 150) / 60 * 10) / 10}m fight window
+            Starts {Math.round(((champ?.firstItemWindow.windowDurationSec ?? 150) / 60) * 10) / 10}m fight window
           </div>
         </button>
 
@@ -374,17 +444,17 @@ export function LiveHudView({
         >
           <div style={{ display: 'flex', width: '100%', justifyContent: 'space-between', alignItems: 'center' }}>
             <span className="pill pill-purple">
-              <Timer size={12} aria-hidden="true" /> Enemy Flash
+              <Timer size={12} aria-hidden="true" /> Manual Flash
             </span>
             <span className="kbd">F</span>
           </div>
           <div className="tabular" style={{ fontWeight: 800, fontSize: '1.15rem' }}>
             {flashRemaining > 0
               ? `Up @ ${formatGameTime(session.enemyFlashExpiresAtSec ?? 0)} (${formatGameTime(flashRemaining)})`
-              : 'Flash Available'}
+              : 'Tap When Used'}
           </div>
           <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-            Track 5:00 punish window
+            Manual 5:00 scratchpad timer
           </div>
         </button>
 
@@ -400,15 +470,15 @@ export function LiveHudView({
         >
           <div style={{ display: 'flex', width: '100%', justifyContent: 'space-between', alignItems: 'center' }}>
             <span className="pill pill-danger">
-              <ShieldAlert size={12} aria-hidden="true" /> Enemy Ult
+              <ShieldAlert size={12} aria-hidden="true" /> Manual Ult
             </span>
             <span className="kbd">R</span>
           </div>
           <div className="tabular" style={{ fontWeight: 800, fontSize: '1.15rem' }}>
-            {ultRemaining > 0 ? `${formatGameTime(ultRemaining)} CD` : 'Ult Up / Unknown'}
+            {ultRemaining > 0 ? `${formatGameTime(ultRemaining)} CD` : 'Tap When Used'}
           </div>
           <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-            2:00 Rank 1 ult timer
+            Manual 2:00 scratchpad timer
           </div>
         </button>
       </div>
@@ -463,10 +533,16 @@ export function LiveHudView({
           <section className="card card-accent-teal stack-md">
             <div className="card-header" style={{ marginBottom: 0 }}>
               <h2 className="card-title">
-                <Flame size={18} color="var(--teal)" aria-hidden="true" />
+                {firstItemDd ? (
+                  <img src={firstItemDd.iconUrl} alt={firstItemDd.name} className="item-icon" />
+                ) : (
+                  <Flame size={18} color="var(--teal)" aria-hidden="true" />
+                )}
                 First Item Fight Window · {champ.firstItemWindow.itemName}
               </h2>
-              <span className="pill pill-teal tabular">{champ.firstItemWindow.goldCost}g</span>
+              <span className="pill pill-teal tabular">
+                {firstItemDd?.goldTotal || champ.firstItemWindow.goldCost}g
+              </span>
             </div>
 
             <div>
@@ -496,7 +572,7 @@ export function LiveHudView({
 
             <div className="info-block" style={{ borderColor: 'var(--border-strong)' }}>
               <div className="info-block-label" style={{ color: 'var(--gold)' }}>
-                Reset & Unspent Gold Discipline
+                Reset &amp; Unspent Gold Discipline
               </div>
               <p style={{ fontSize: '0.84rem' }}>{champ.firstItemWindow.resetDisciplineRule}</p>
             </div>
@@ -513,7 +589,7 @@ export function LiveHudView({
         </div>
       ) : null}
 
-      {/* Bottom Row: Matchup Script + Pre-Game Contract + Live Cue Timeline */}
+      {/* Bottom Row: Matchup Script + Data Dragon Enemy Cooldowns + Pre-Game Contract */}
       <div className="grid-2">
         <section className="card stack-md">
           <div className="card-header" style={{ marginBottom: 0 }}>
@@ -534,10 +610,17 @@ export function LiveHudView({
             )}
           </div>
 
+          {/* Official Data Dragon Enemy Cooldowns for ANY champion */}
+          <EnemySpellStrip
+            catalog={catalog}
+            championName={session.enemyChampionName}
+            label={`Enemy ${session.enemyChampionName} Abilities & Rank Cooldowns`}
+          />
+
           {matchup ? (
             <>
               <div className="info-block">
-                <div className="info-block-label">Runes & Summoners</div>
+                <div className="info-block-label">Runes &amp; Summoners</div>
                 <p style={{ fontSize: '0.84rem' }}>{matchup.runeAndSummonerSetup}</p>
               </div>
               <div className="info-block">
@@ -568,10 +651,8 @@ export function LiveHudView({
             <div className="info-block stack-sm">
               <div style={{ fontWeight: 700 }}>No saved matchup note for this pairing yet.</div>
               <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
-                Fallback Levels 1–5 Plan ({champ?.name}): {champ?.levels1to5Plan}
-              </p>
-              <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                Click &ldquo;Create Matchup Note&rdquo; above or log a post-game lesson after this match.
+                Use the official enemy Q/W/E/R cooldowns above to identify punish windows, and follow your{' '}
+                <strong>{champ?.name}</strong> Levels 1–5 plan: {champ?.levels1to5Plan}
               </p>
             </div>
           )}

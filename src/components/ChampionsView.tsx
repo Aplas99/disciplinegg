@@ -1,11 +1,14 @@
 import { Edit3, Flame, Plus, Search, Shield, Trash2, Zap } from 'lucide-react';
 import { useState } from 'react';
+import { findChampionInCatalog, findItemInCatalog, type DDragonCatalog } from '../services/ddragon';
 import type { ChampionProfile, LaneRole, SpikeArchetype } from '../types/discipline';
 import { formatGameTime } from '../utils/disciplineEngine';
+import { EnemySpellStrip } from './EnemySpellStrip';
 import { ModalDialog } from './ModalDialog';
 
 interface ChampionsViewProps {
   champions: ChampionProfile[];
+  catalog: DDragonCatalog | null;
   onUpsertChampion: (champion: ChampionProfile) => void;
   onDeleteChampion: (id: string) => void;
   onLaunchChampion: (championId: string) => void;
@@ -58,6 +61,7 @@ function createEmptyChampion(): ChampionProfile {
 
 export function ChampionsView({
   champions,
+  catalog,
   onUpsertChampion,
   onDeleteChampion,
   onLaunchChampion,
@@ -171,6 +175,7 @@ export function ChampionsView({
         <div className="stack-sm">
           {filtered.map((c) => {
             const isSelected = selected?.id === c.id;
+            const dd = findChampionInCatalog(catalog, c.name);
             return (
               <button
                 key={c.id}
@@ -187,15 +192,19 @@ export function ChampionsView({
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
-                    <span
-                      style={{
-                        width: '10px',
-                        height: '10px',
-                        borderRadius: '50%',
-                        background: c.accentColor,
-                        flexShrink: 0,
-                      }}
-                    />
+                    {dd ? (
+                      <img src={dd.iconUrl} alt={c.name} className="champ-avatar" />
+                    ) : (
+                      <span
+                        style={{
+                          width: '10px',
+                          height: '10px',
+                          borderRadius: '50%',
+                          background: c.accentColor,
+                          flexShrink: 0,
+                        }}
+                      />
+                    )}
                     <strong style={{ fontSize: '0.98rem' }}>{c.name}</strong>
                   </div>
                   <span className="pill pill-muted">{c.role}</span>
@@ -229,15 +238,21 @@ export function ChampionsView({
           <div className="stack-md">
             <div className="card card-accent-gold">
               <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem' }}>
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-                    <h2 style={{ fontSize: '1.45rem', fontWeight: 800 }}>{selected.name}</h2>
-                    <span className="pill pill-gold">{selected.role}</span>
-                    <span className="pill pill-muted">{selected.archetype}</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
+                  {(() => {
+                    const dd = findChampionInCatalog(catalog, selected.name);
+                    return dd ? <img src={dd.iconUrl} alt={selected.name} className="champ-avatar-lg" /> : null;
+                  })()}
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                      <h2 style={{ fontSize: '1.45rem', fontWeight: 800 }}>{selected.name}</h2>
+                      <span className="pill pill-gold">{selected.role}</span>
+                      <span className="pill pill-muted">{selected.archetype}</span>
+                    </div>
+                    <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', marginTop: '0.2rem' }}>
+                      {selected.title}
+                    </p>
                   </div>
-                  <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', marginTop: '0.2rem' }}>
-                    {selected.title}
-                  </p>
                 </div>
                 <div className="action-row">
                   <button
@@ -279,6 +294,12 @@ export function ChampionsView({
               </div>
             </div>
 
+            <EnemySpellStrip
+              catalog={catalog}
+              championName={selected.name}
+              label={`${selected.name} Official Q/W/E/R Cooldowns (Riot Data Dragon)`}
+            />
+
             <div className="grid-2">
               {/* Level 6 Power Spike Structure */}
               <section className="card card-accent-purple stack-sm">
@@ -315,11 +336,18 @@ export function ChampionsView({
               <section className="card card-accent-teal stack-sm">
                 <div className="card-header" style={{ marginBottom: 0 }}>
                   <h3 className="card-title">
-                    <Flame size={17} color="var(--teal)" aria-hidden="true" />
+                    {(() => {
+                      const item = findItemInCatalog(catalog, selected.firstItemWindow.itemName);
+                      return item ? (
+                        <img src={item.iconUrl} alt={item.name} className="item-icon" />
+                      ) : (
+                        <Flame size={17} color="var(--teal)" aria-hidden="true" />
+                      );
+                    })()}
                     First Item Fight Window
                   </h3>
                   <span className="pill pill-teal tabular">
-                    {selected.firstItemWindow.itemName} · {selected.firstItemWindow.goldCost}g
+                    {selected.firstItemWindow.itemName} · {findItemInCatalog(catalog, selected.firstItemWindow.itemName)?.goldTotal || selected.firstItemWindow.goldCost}g
                   </span>
                 </div>
                 <div className="info-block">
