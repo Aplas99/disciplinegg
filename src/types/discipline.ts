@@ -1,5 +1,10 @@
 export type LaneRole = 'Mid' | 'Top' | 'Jungle' | 'ADC' | 'Support';
 
+export interface RolePreferences {
+  primary: LaneRole;
+  secondary: LaneRole;
+}
+
 export type SpikeArchetype =
   | 'Kill Threat'
   | 'Roam Unlock'
@@ -11,7 +16,7 @@ export type MatchupThreatTier = 'Favored' | 'Skill' | 'Volatile' | 'Respect';
 
 export type PillarRating = 'executed' | 'partial' | 'missed';
 
-export type AppView = 'dashboard' | 'live' | 'champions' | 'matchups' | 'notifications';
+export type AppView = 'dashboard' | 'builds' | 'live' | 'champions' | 'matchups' | 'notifications';
 
 export interface Level6SpikeProfile {
   archetype: SpikeArchetype;
@@ -51,6 +56,15 @@ export interface ChampionProfile {
   updatedAt: string;
 }
 
+/** Structured rune + summoner choices, picked from Data Dragon dropdowns. Values are display names. */
+export interface MatchupSetup {
+  primaryTree: string; // e.g. "Domination"
+  keystone: string; // e.g. "Electrocute"
+  secondaryTree: string; // e.g. "Resolve"
+  summoners: [string, string]; // e.g. ["Flash", "Ignite"]
+  notes: string; // free-form extras ("Bone Plating secondary", "swap to TP if blind")
+}
+
 export interface MatchupNote {
   id: string;
   myChampionId: string;
@@ -58,7 +72,9 @@ export interface MatchupNote {
   enemyRole: LaneRole;
   threatTier: MatchupThreatTier;
   confidence: 1 | 2 | 3 | 4 | 5;
+  /** Display string; composed from `setup` when present, legacy free text otherwise. */
   runeAndSummonerSetup: string;
+  setup?: MatchupSetup;
   levels1to5Script: string;
   level6Comparison: string;
   firstItemComparison: string;
@@ -73,6 +89,7 @@ export interface LiveCueRule {
   label: string;
   triggerAtSec: number;
   category: 'wave' | 'level6' | 'first-item' | 'objective' | 'custom';
+  roles?: LaneRole[]; // Omit or empty = applies to all roles
   message: string;
   voiceText: string;
   enabled: boolean;
@@ -152,6 +169,38 @@ export interface LinkedRiotAccount {
   regionalRouting: string;
 }
 
+export interface RankedQueueEntry {
+  queueType: string; // e.g. 'RANKED_SOLO_5x5' | 'RANKED_FLEX_SR'
+  tier: string; // e.g. 'PLATINUM'
+  rank: string; // e.g. 'III'
+  leaguePoints: number;
+  wins: number;
+  losses: number;
+}
+
+export interface SummonerRankedProfile {
+  puuid: string;
+  profileIconId: number;
+  summonerLevel: number;
+  queues: RankedQueueEntry[];
+  syncedAt?: string;
+}
+
+export interface LpSnapshotPoint {
+  id: string;
+  recordedAt: string;
+  queueType: string;
+  tier: string;
+  rank: string;
+  leaguePoints: number;
+  wins: number;
+  losses: number;
+  annotations?: Array<{
+    kind: 'note' | 'discipline-task' | 'review';
+    label: string;
+  }>;
+}
+
 export interface DisciplineState {
   champions: ChampionProfile[];
   matchups: MatchupNote[];
@@ -160,6 +209,9 @@ export interface DisciplineState {
   reviews: GameReviewEntry[];
   notificationLog: NotificationLogItem[];
   settings: NotificationSettings;
+  rolePreferences: RolePreferences;
   dailyGoalGames: number;
   linkedRiotAccount?: LinkedRiotAccount;
+  rankedProfile?: SummonerRankedProfile;
+  lpHistory?: LpSnapshotPoint[];
 }

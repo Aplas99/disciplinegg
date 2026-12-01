@@ -3,9 +3,11 @@ mod riot;
 
 use live_client::{spawn_live_client_poller, LiveClientSnapshot, LiveClientState};
 use riot::{
-    fetch_latest_match_audit_impl, fetch_live_spectator_impl, load_dotenv_files,
-    lookup_account_impl, resolve_api_key, MatchAuditSummary, RiotAccount, RiotStatus,
-    SpectatorMatch,
+    fetch_champion_match_timeline_impl, fetch_latest_match_audit_impl, fetch_live_spectator_impl,
+    fetch_match_build_timeline_impl, fetch_match_ids_page_impl, fetch_recent_match_ids_impl,
+    fetch_summoner_ranked_profile_impl, load_dotenv_files,
+    lookup_account_impl, resolve_api_key, MatchAuditSummary, MatchBuildTimelinePayload,
+    RiotAccount, RiotStatus, SpectatorMatch, SummonerRankedProfile,
 };
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -69,6 +71,67 @@ async fn fetch_latest_match_audit(
     fetch_latest_match_audit_impl(puuid, platform, app_cfg_dir(&app)).await
 }
 
+#[tauri::command]
+async fn fetch_recent_match_ids(
+    app: AppHandle,
+    puuid: String,
+    platform: String,
+    count: Option<usize>,
+) -> Result<Vec<String>, String> {
+    fetch_recent_match_ids_impl(puuid, platform, count.unwrap_or(10), app_cfg_dir(&app)).await
+}
+
+#[tauri::command]
+async fn fetch_match_build_timeline(
+    app: AppHandle,
+    puuid: String,
+    platform: String,
+    match_id: Option<String>,
+) -> Result<MatchBuildTimelinePayload, String> {
+    fetch_match_build_timeline_impl(puuid, platform, match_id, app_cfg_dir(&app)).await
+}
+
+#[tauri::command]
+async fn fetch_summoner_ranked_profile(
+    app: AppHandle,
+    puuid: String,
+    platform: String,
+) -> Result<SummonerRankedProfile, String> {
+    fetch_summoner_ranked_profile_impl(puuid, platform, app_cfg_dir(&app)).await
+}
+
+#[tauri::command]
+async fn fetch_match_ids_page(
+    app: AppHandle,
+    puuid: String,
+    platform: String,
+    start: Option<usize>,
+    count: Option<usize>,
+    queue: Option<i64>,
+) -> Result<Vec<String>, String> {
+    fetch_match_ids_page_impl(
+        puuid,
+        platform,
+        start.unwrap_or(0),
+        count.unwrap_or(100),
+        queue,
+        app_cfg_dir(&app),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn fetch_champion_match_timeline(
+    app: AppHandle,
+    puuid: String,
+    platform: String,
+    match_id: String,
+    champion_name: String,
+) -> Result<Option<MatchBuildTimelinePayload>, String> {
+    fetch_champion_match_timeline_impl(puuid, platform, match_id, champion_name, app_cfg_dir(&app))
+        .await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let live_state = Arc::new(LiveClientState::default());
@@ -88,6 +151,11 @@ pub fn run() {
             lookup_riot_account,
             fetch_live_spectator,
             fetch_latest_match_audit,
+            fetch_recent_match_ids,
+            fetch_match_build_timeline,
+            fetch_summoner_ranked_profile,
+            fetch_match_ids_page,
+            fetch_champion_match_timeline,
         ])
         .run(tauri::generate_context!())
         .expect("error while running DisciplineGG desktop app");

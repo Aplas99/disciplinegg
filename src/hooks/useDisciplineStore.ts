@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { INITIAL_DISCIPLINE_STATE } from '../data/midPoolSeed';
+import { getRoleInsight } from '../data/roleInsights';
 import {
   findChampionInCatalog,
   normalizeChampName,
@@ -14,6 +15,7 @@ import { loadDisciplineState, saveDisciplineState } from '../services/storage';
 import {
   fetchLatestMatchAudit,
   fetchLiveSpectator,
+  fetchSummonerRankedProfile,
   getLiveClientSnapshot,
   getRiotStatus,
   isTauriRuntime,
@@ -28,6 +30,7 @@ import type {
   ChampionProfile,
   DisciplineState,
   GameReviewEntry,
+  LaneRole,
   LiveCueRule,
   MatchupNote,
   NotificationLogItem,
@@ -39,6 +42,8 @@ import {
   computeNextReview,
   getDueLiveCues,
   getDueScheduledReminders,
+  mapRiotPositionToRole,
+  updateRolePair,
 } from '../utils/disciplineEngine';
 
 export interface ToastItem {
@@ -52,47 +57,56 @@ export interface ToastItem {
 function buildStarterChampionProfile(
   name: string,
   title: string,
-  tags: string[]
+  tags: string[],
+  role: LaneRole = 'Mid'
 ): ChampionProfile {
   const id = normalizeChampName(name) || `champ-${Date.now()}`;
   const isAssassin = tags.includes('Assassin');
   const isFighter = tags.includes('Fighter');
+  const isJungle = role === 'Jungle';
+  const roleInsight = getRoleInsight(role);
   return {
     id,
     name,
-    title: title || 'Mid Lane Pick',
-    role: 'Mid',
-    archetype: tags.slice(0, 2).join(' / ') || 'Mid Laner',
+    title: title || `${role} Pick`,
+    role,
+    archetype: tags.slice(0, 2).join(' / ') || (isJungle ? 'Jungler' : `${role} Laner`),
     accentColor: isAssassin ? '#f43f5e' : isFighter ? '#0ac8b9' : '#d4aa4d',
     masteryLevel: 2,
-    winCondition: `Auto-imported ${name} profile from Riot Data Dragon. Customize your win condition and spike timings after your first game.`,
-    levels1to5Plan:
-      'Contest wave priority cleanly on Waves 1–3, track enemy jungler at 3:15, and preserve HP for Level 6.',
+    winCondition: `${roleInsight.identity} (Auto-imported ${name} ${role} profile. Customize your win condition and spike timings after your first game.)`,
+    levels1to5Plan: roleInsight.phases[0].tips.slice(0, 2).join(' '),
     keyCooldowns: ['Check official Data Dragon Q/W/E/R cooldowns in Live HUD'],
     level6Spike: {
       archetype: isAssassin ? 'Kill Threat' : 'Skirmish Turn',
       powerRating: 4,
-      typicalTimingSec: 325,
-      waveCondition: 'Hit Level 6 on Wave 6 first melee (~5:25). Track XP race against enemy mid.',
+      typicalTimingSec: isJungle ? 345 : 325,
+      waveCondition: isJungle
+        ? 'Clear 2nd-cycle camps on spawn to hit Level 6 (~5:45) before contesting Voidgrubs or Dragon.'
+        : `Track the XP race against the enemy ${role === 'ADC' || role === 'Support' ? 'bot lane' : `${role.toLowerCase()} laner`} going into Level 6.`,
       lethalThreshold: 'Check enemy HP & summoner spells before committing ultimate.',
       executionCombo: 'Hold primary CC / mobility until enemy commits or steps into choke.',
-      respectRule: 'If behind in XP on Wave 5–6, concede push and respect enemy Flash+R range.',
+      respectRule: isJungle
+        ? 'Never force a river skirmish down a level or without Smite & adjacent lane priority.'
+        : 'If behind in XP on Wave 5–6, concede push and respect enemy Flash+R range.',
     },
     firstItemWindow: {
-      itemName: isAssassin ? 'Hubris' : 'Blackfire Torch',
+      itemName: isAssassin || isJungle ? 'Youmuu\'s Ghostblade' : 'Blackfire Torch',
       goldCost: 2800,
-      componentSpike: isAssassin ? 'Serrated Dirk (1000g)' : 'Lost Chapter (1200g)',
+      componentSpike: isAssassin || isJungle ? 'Serrated Dirk (1000g)' : 'Lost Chapter (1200g)',
       targetTimingSec: 630,
       windowDurationSec: 150,
-      fightCondition:
-        'Immediately shove mid after completing your 1st core item and force a river skirmish or objective setup.',
+      fightCondition: isJungle
+        ? 'Immediately sequence into river vision, an invade, or Voidgrubs/Dragon after completing your 1st core item.'
+        : 'After completing your 1st core item, crash your wave and use the spike: a skirmish, an objective setup, or side-lane pressure.',
       objectivePriority: 'Voidgrubs / 2nd Dragon vision & skirmish tempo.',
-      resetDisciplineRule:
-        'Never attend a river fight sitting on 1,200g+ unspent gold — crash cannon wave and recall first.',
+      resetDisciplineRule: isJungle
+        ? 'Never contest a river objective sitting on 1,200g+ unspent gold — finish your quadrant and recall first.'
+        : 'Never attend a river fight sitting on 1,200g+ unspent gold — crash cannon wave and recall first.',
     },
     disciplineRules: [
       'Respect enemy primary cooldown before trading.',
       'Recall cleanly on spike gold before contesting objectives.',
+      ...roleInsight.hudReminders,
     ],
     updatedAt: new Date().toISOString(),
   };
@@ -227,7 +241,7 @@ export function useDisciplineStore(catalog: DDragonCatalog | null) {
   );
 
   // Ensure a champion exists in Vault (auto-creates a Data Dragon starter profile if new)
-  const ensureChampionProfile = useCallback((champName: string): string => {
+  const ensureChampionProfile = useCallback((champName: string, role: LaneRole = 'Mid'): string => {
     const norm = normalizeChampName(champName);
     const existing = championsRef.current.find(
       (c) => normalizeChampName(c.name) === norm || normalizeChampName(c.id) === norm
@@ -237,8 +251,9 @@ export function useDisciplineStore(catalog: DDragonCatalog | null) {
     const dd = findChampionInCatalog(catalogRef.current, champName);
     const created = buildStarterChampionProfile(
       dd?.name ?? champName,
-      dd?.title ?? 'Mid Lane Pick',
-      dd?.tags ?? []
+      dd?.title ?? `${role} Pick`,
+      dd?.tags ?? [],
+      role
     );
     setState((prev) => {
       if (prev.champions.some((c) => c.id === created.id)) return prev;
@@ -261,8 +276,9 @@ export function useDisciplineStore(catalog: DDragonCatalog | null) {
 
       if (!snap.inGame || !snap.activeChampionName) return;
 
-      const myId = ensureChampionProfile(snap.activeChampionName);
-      const enemyName = snap.enemyLanerName || 'Enemy Mid';
+      const activeRole = mapRiotPositionToRole(snap.activePosition);
+      const myId = ensureChampionProfile(snap.activeChampionName, activeRole);
+      const enemyName = snap.enemyLanerName || (activeRole === 'Jungle' ? 'Enemy Jungle' : `Enemy ${activeRole}`);
       const matched = matchupsRef.current.find(
         (m) =>
           m.myChampionId === myId &&
@@ -378,14 +394,15 @@ export function useDisciplineStore(catalog: DDragonCatalog | null) {
   // Evaluate due Live Cues as clock advances
   useEffect(() => {
     if (!liveSession.isRunning) return;
+    const champ = state.champions.find((c) => c.id === liveSession.myChampionId);
     const due = getDueLiveCues(
       state.liveCues,
       liveSession.elapsedSec,
-      liveSession.triggeredCueIds
+      liveSession.triggeredCueIds,
+      champ?.role
     );
     if (due.length === 0) return;
 
-    const champ = state.champions.find((c) => c.id === liveSession.myChampionId);
     const matchup = state.matchups.find(
       (m) =>
         m.myChampionId === liveSession.myChampionId &&
@@ -499,9 +516,73 @@ export function useDisciplineStore(catalog: DDragonCatalog | null) {
   );
 
   const unlinkRiotAccount = useCallback(() => {
-    setState((prev) => ({ ...prev, linkedRiotAccount: undefined }));
+    setState((prev) => ({
+      ...prev,
+      linkedRiotAccount: undefined,
+      rankedProfile: undefined,
+    }));
     setRiotError(null);
   }, []);
+
+  const syncRankedProfile = useCallback(async () => {
+    const account = state.linkedRiotAccount;
+    if (!account) {
+      setRiotError('Link your Riot ID first to sync rank and LP history.');
+      return null;
+    }
+    setRiotBusy(true);
+    setRiotError(null);
+    try {
+      const profile = await fetchSummonerRankedProfile(account.puuid, account.platform);
+      const nowIso = new Date().toISOString();
+      const solo = profile.queues.find((q) => q.queueType === 'RANKED_SOLO_5x5');
+
+      setState((prev) => {
+        const existingHistory = prev.lpHistory ?? [];
+        let nextHistory = existingHistory;
+
+        if (solo) {
+          const last = existingHistory[existingHistory.length - 1];
+          const changed =
+            !last ||
+            last.tier !== solo.tier ||
+            last.rank !== solo.rank ||
+            last.leaguePoints !== solo.leaguePoints ||
+            last.wins !== solo.wins ||
+            last.losses !== solo.losses;
+          if (changed) {
+            nextHistory = [
+              ...existingHistory,
+              {
+                id: `lp-${Date.now()}`,
+                recordedAt: nowIso,
+                queueType: solo.queueType,
+                tier: solo.tier,
+                rank: solo.rank,
+                leaguePoints: solo.leaguePoints,
+                wins: solo.wins,
+                losses: solo.losses,
+              },
+            ].slice(-120);
+          }
+        }
+
+        return {
+          ...prev,
+          rankedProfile: { ...profile, syncedAt: nowIso },
+          lpHistory: nextHistory,
+        };
+      });
+
+      return profile;
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setRiotError(msg);
+      return null;
+    } finally {
+      setRiotBusy(false);
+    }
+  }, [state.linkedRiotAccount]);
 
   const detectLiveSpectatorMatch = useCallback(async () => {
     const account = state.linkedRiotAccount;
@@ -639,6 +720,16 @@ export function useDisciplineStore(catalog: DDragonCatalog | null) {
       settings: { ...prev.settings, ...patch },
     }));
   }, []);
+
+  const updateRolePreferences = useCallback(
+    (slot: 'primary' | 'secondary', nextRole: LaneRole) => {
+      setState((prev) => ({
+        ...prev,
+        rolePreferences: updateRolePair(prev.rolePreferences, slot, nextRole),
+      }));
+    },
+    []
+  );
 
   const upsertChampion = useCallback((champion: ChampionProfile) => {
     setState((prev) => {
@@ -907,10 +998,12 @@ export function useDisciplineStore(catalog: DDragonCatalog | null) {
     enableBrowserNotifications,
     linkRiotAccount,
     unlinkRiotAccount,
+    syncRankedProfile,
     detectLiveSpectatorMatch,
     syncLatestMatchAudit,
     ensureChampionProfile,
     updateSettings,
+    updateRolePreferences,
     upsertChampion,
     deleteChampion,
     upsertMatchup,

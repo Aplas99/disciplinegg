@@ -1,20 +1,30 @@
-import { Edit3, Flame, Plus, Search, Shield, Trash2, Zap } from 'lucide-react';
+import { Edit3, Flame, Plus, Search, Shield, Trash2, UserPlus, Zap } from 'lucide-react';
 import { useState } from 'react';
-import { findChampionInCatalog, findItemInCatalog, type DDragonCatalog } from '../services/ddragon';
-import type { ChampionProfile, LaneRole, SpikeArchetype } from '../types/discipline';
-import { formatGameTime } from '../utils/disciplineEngine';
+import { getChampionRoles } from '../data/roleInsights';
+import {
+  findChampionInCatalog,
+  findItemInCatalog,
+  normalizeChampName,
+  type DDragonCatalog,
+} from '../services/ddragon';
+import type { ChampionProfile, LaneRole, RolePreferences, SpikeArchetype } from '../types/discipline';
+import { ALL_LANE_ROLES, formatGameTime } from '../utils/disciplineEngine';
 import { EnemySpellStrip } from './EnemySpellStrip';
 import { ModalDialog } from './ModalDialog';
+import { RoleInsightsPanel } from './RoleInsightsPanel';
 
 interface ChampionsViewProps {
   champions: ChampionProfile[];
+  rolePreferences: RolePreferences;
   catalog: DDragonCatalog | null;
   onUpsertChampion: (champion: ChampionProfile) => void;
   onDeleteChampion: (id: string) => void;
   onLaunchChampion: (championId: string) => void;
+  /** Creates (or finds) a starter profile for any champion; returns its profile id. */
+  onCreateProfile: (championName: string, role: LaneRole) => string;
 }
 
-const ROLES: LaneRole[] = ['Mid', 'Top', 'Jungle', 'ADC', 'Support'];
+const ROLES: LaneRole[] = ALL_LANE_ROLES;
 const SPIKE_ARCHETYPES: SpikeArchetype[] = [
   'Kill Threat',
   'Roam Unlock',
@@ -23,13 +33,14 @@ const SPIKE_ARCHETYPES: SpikeArchetype[] = [
   'Teamfight Control',
 ];
 
-function createEmptyChampion(): ChampionProfile {
+function createEmptyChampion(defaultRole: LaneRole = 'Mid'): ChampionProfile {
+  const isJungle = defaultRole === 'Jungle';
   return {
     id: `champ-${Date.now()}`,
     name: '',
     title: '',
-    role: 'Mid',
-    archetype: 'Control Mage',
+    role: defaultRole,
+    archetype: isJungle ? 'Skirmisher / Carry Jungler' : 'Control Mage',
     accentColor: '#0ac8b9',
     masteryLevel: 3,
     winCondition: '',
@@ -38,8 +49,10 @@ function createEmptyChampion(): ChampionProfile {
     level6Spike: {
       archetype: 'Kill Threat',
       powerRating: 4,
-      typicalTimingSec: 325,
-      waveCondition: 'Hit Level 6 on 1st melee minion of Wave 6 (~5:25).',
+      typicalTimingSec: isJungle ? 345 : 325,
+      waveCondition: isJungle
+        ? 'Clear 2nd-cycle camps on spawn to hit Level 6 (~5:45).'
+        : 'Hit Level 6 on 1st melee minion of Wave 6 (~5:25).',
       lethalThreshold: '',
       executionCombo: '',
       respectRule: '',
@@ -47,7 +60,7 @@ function createEmptyChampion(): ChampionProfile {
     firstItemWindow: {
       itemName: '',
       goldCost: 2800,
-      componentSpike: 'Lost Chapter (1200g)',
+      componentSpike: isJungle ? 'Serrated Dirk (1000g)' : 'Lost Chapter (1200g)',
       targetTimingSec: 630,
       windowDurationSec: 150,
       fightCondition: '',
@@ -61,21 +74,32 @@ function createEmptyChampion(): ChampionProfile {
 
 export function ChampionsView({
   champions,
+  rolePreferences,
   catalog,
   onUpsertChampion,
   onDeleteChampion,
   onLaunchChampion,
+  onCreateProfile,
 }: ChampionsViewProps) {
+  const [mode, setMode] = useState<'profiles' | 'all'>('profiles');
+  const [selectedDdId, setSelectedDdId] = useState<string>('');
+  const [generalRole, setGeneralRole] = useState<LaneRole | null>(null);
   const [search, setSearch] = useState('');
-  const [roleFilter, setRoleFilter] = useState<'All' | LaneRole>('All');
+  const [roleFilter, setRoleFilter] = useState<'All' | 'MyRoles' | LaneRole>('MyRoles');
   const [selectedId, setSelectedId] = useState<string>(champions[0]?.id ?? '');
   const [modalOpen, setModalOpen] = useState(false);
-  const [draft, setDraft] = useState<ChampionProfile>(() => createEmptyChampion());
+  const [draft, setDraft] = useState<ChampionProfile>(() =>
+    createEmptyChampion(rolePreferences.primary)
+  );
   const [cooldownsText, setCooldownsText] = useState('');
   const [rulesText, setRulesText] = useState('');
 
   const filtered = champions.filter((c) => {
-    const matchesRole = roleFilter === 'All' || c.role === roleFilter;
+    const matchesRole =
+      roleFilter === 'All' ||
+      (roleFilter === 'MyRoles'
+        ? c.role === rolePreferences.primary || c.role === rolePreferences.secondary
+        : c.role === roleFilter);
     const q = search.trim().toLowerCase();
     const matchesQuery =
       !q ||
@@ -86,9 +110,48 @@ export function ChampionsView({
   });
 
   const selected = filtered.find((c) => c.id === selectedId) ?? filtered[0] ?? champions[0];
+  const selectedDd = selected ? findChampionInCatalog(catalog, selected.name) : null;
+
+  // All-champions browser: every champion from Data Dragon, no profile required
+  const profileByNorm = new Map(champions.map((c) => [normalizeChampName(c.name), c]));
+  const allFiltered = (catalog?.champions ?? []).filter((c) => {
+    const roles = getChampionRoles(c.id, c.tags);
+    // A typed search spans every role so any champion can be found by name
+    const matchesRole =
+      search.trim() !== '' ||
+      roleFilter === 'All' ||
+      (roleFilter === 'MyRoles'
+        ? roles.includes(rolePreferences.primary) || roles.includes(rolePreferences.secondary)
+        : roles.includes(roleFilter));
+    const q = search.trim().toLowerCase();
+    const matchesQuery =
+      !q || c.name.toLowerCase().includes(q) || c.tags.some((t) => t.toLowerCase().includes(q));
+    return matchesRole && matchesQuery;
+  });
+  const generalSelected = allFiltered.find((c) => c.id === selectedDdId) ?? allFiltered[0] ?? null;
+  const generalRoles = generalSelected ? getChampionRoles(generalSelected.id, generalSelected.tags) : [];
+  const defaultGeneralRole: LaneRole =
+    roleFilter !== 'All' && roleFilter !== 'MyRoles' && generalRoles.includes(roleFilter)
+      ? roleFilter
+      : generalRoles.find((r) => r === rolePreferences.primary || r === rolePreferences.secondary) ??
+        generalRoles[0] ??
+        rolePreferences.primary;
+  const activeGeneralRole: LaneRole = generalRole ?? defaultGeneralRole;
+  const generalProfile = generalSelected
+    ? profileByNorm.get(normalizeChampName(generalSelected.name))
+    : undefined;
+
+  const openProfile = (profileId: string) => {
+    setSelectedId(profileId);
+    setRoleFilter('All');
+    setSearch('');
+    setMode('profiles');
+  };
 
   const openCreateModal = () => {
-    const fresh = createEmptyChampion();
+    const defaultRole: LaneRole =
+      roleFilter === 'All' || roleFilter === 'MyRoles' ? rolePreferences.primary : roleFilter;
+    const fresh = createEmptyChampion(defaultRole);
     setDraft(fresh);
     setCooldownsText('');
     setRulesText('');
@@ -150,13 +213,36 @@ export function ChampionsView({
           <input
             className="input"
             style={{ paddingLeft: '2.2rem' }}
-            placeholder="Search champion, archetype, 1st item..."
-            aria-label="Search champion profiles"
+            placeholder={mode === 'all' ? 'Search any champion or class...' : 'Search champion, archetype, 1st item...'}
+            aria-label={mode === 'all' ? 'Search all champions' : 'Search champion profiles'}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
+        <div className="segmented" role="group" aria-label="Champion list source">
+          <button
+            type="button"
+            className={mode === 'profiles' ? 'active' : ''}
+            onClick={() => setMode('profiles')}
+          >
+            My Profiles ({champions.length})
+          </button>
+          <button
+            type="button"
+            className={mode === 'all' ? 'active' : ''}
+            onClick={() => setMode('all')}
+          >
+            All Champions{catalog ? ` (${catalog.champions.length})` : ''}
+          </button>
+        </div>
         <div className="segmented" role="group" aria-label="Filter by role">
+          <button
+            type="button"
+            className={roleFilter === 'MyRoles' ? 'active' : ''}
+            onClick={() => setRoleFilter('MyRoles')}
+          >
+            {rolePreferences.primary} + {rolePreferences.secondary}
+          </button>
           {(['All', ...ROLES] as const).map((r) => (
             <button
               key={r}
@@ -170,6 +256,136 @@ export function ChampionsView({
         </div>
       </div>
 
+      {mode === 'all' ? (
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(250px, 320px) minmax(0, 1fr)', gap: '1.15rem', alignItems: 'start' }}>
+          <div className="stack-sm" style={{ maxHeight: '75vh', overflowY: 'auto', paddingRight: '0.25rem' }}>
+            {!catalog ? (
+              <div className="card" style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>
+                Loading champion list from Riot Data Dragon...
+              </div>
+            ) : null}
+            {allFiltered.map((c) => {
+              const isSelected = generalSelected?.id === c.id;
+              const roles = getChampionRoles(c.id, c.tags);
+              const hasProfile = profileByNorm.has(normalizeChampName(c.name));
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  className="card"
+                  onClick={() => {
+                    setSelectedDdId(c.id);
+                    setGeneralRole(null);
+                  }}
+                  style={{
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                    padding: '0.65rem 0.8rem',
+                    borderColor: isSelected ? 'var(--gold)' : undefined,
+                    background: isSelected ? 'var(--gold-soft)' : undefined,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', minWidth: 0 }}>
+                      <img src={c.iconUrl} alt="" className="champ-avatar" loading="lazy" />
+                      <div style={{ minWidth: 0 }}>
+                        <strong style={{ fontSize: '0.92rem' }}>{c.name}</strong>
+                        <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                          {roles.join(' / ')} · {c.tags.join(', ')}
+                        </div>
+                      </div>
+                    </div>
+                    {hasProfile ? <span className="pill pill-gold">Profile</span> : null}
+                  </div>
+                </button>
+              );
+            })}
+            {catalog && allFiltered.length === 0 ? (
+              <div className="card" style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>
+                No champions match your filter.
+              </div>
+            ) : null}
+          </div>
+
+          {generalSelected ? (
+            <div className="stack-md">
+              <div className="card card-accent-gold">
+                <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
+                    <img src={generalSelected.iconUrl} alt={generalSelected.name} className="champ-avatar-lg" />
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                        <h2 style={{ fontSize: '1.45rem', fontWeight: 800 }}>{generalSelected.name}</h2>
+                        {generalSelected.tags.map((t) => (
+                          <span key={t} className="pill pill-muted">{t}</span>
+                        ))}
+                      </div>
+                      <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', marginTop: '0.2rem' }}>
+                        {generalSelected.title}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="action-row">
+                    {generalProfile ? (
+                      <button type="button" className="btn btn-sm" onClick={() => openProfile(generalProfile.id)}>
+                        <Edit3 size={14} aria-hidden="true" /> Open Profile
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => openProfile(onCreateProfile(generalSelected.name, activeGeneralRole))}
+                      >
+                        <UserPlus size={14} aria-hidden="true" /> Create {activeGeneralRole} Profile
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-teal btn-sm"
+                      onClick={() =>
+                        onLaunchChampion(generalProfile?.id ?? onCreateProfile(generalSelected.name, activeGeneralRole))
+                      }
+                    >
+                      Load in Live HUD
+                    </button>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.6rem', marginTop: '1rem' }}>
+                  <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Playing as:</span>
+                  <div className="segmented" role="group" aria-label="Role for insights">
+                    {ROLES.map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        className={activeGeneralRole === r ? 'active' : ''}
+                        onClick={() => setGeneralRole(r)}
+                        title={generalRoles.includes(r) ? `Common ${r} pick` : `Off-role ${r}`}
+                      >
+                        {r}
+                        {generalRoles.includes(r) ? '' : ' *'}
+                      </button>
+                    ))}
+                  </div>
+                  <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>* off-role</span>
+                </div>
+              </div>
+
+              <EnemySpellStrip
+                catalog={catalog}
+                championName={generalSelected.name}
+                label={`${generalSelected.name} Official Q/W/E/R Cooldowns (Riot Data Dragon)`}
+              />
+
+              <RoleInsightsPanel
+                role={activeGeneralRole}
+                tags={generalSelected.tags}
+                championName={generalSelected.name}
+              />
+            </div>
+          ) : null}
+        </div>
+      ) : (
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(250px, 320px) minmax(0, 1fr)', gap: '1.15rem', alignItems: 'start' }}>
         {/* Roster List */}
         <div className="stack-sm">
@@ -400,9 +616,16 @@ export function ChampionsView({
                 </ul>
               </div>
             </div>
+
+            <RoleInsightsPanel
+              role={selected.role}
+              tags={selectedDd?.tags ?? []}
+              championName={selected.name}
+            />
           </div>
         ) : null}
       </div>
+      )}
 
       {/* Add / Edit Champion Modal */}
       <ModalDialog
