@@ -15,6 +15,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { getRoleInsight } from '../data/roleInsights';
 import {
   findChampionInCatalog,
   findItemInCatalog,
@@ -29,6 +30,7 @@ import type {
   MatchupNote,
 } from '../types/discipline';
 import {
+  cueMatchesRole,
   formatGameTime,
   getFirstItemWindowStatus,
   parseGameTime,
@@ -261,7 +263,9 @@ export function LiveHudView({
               </div>
             </div>
             <div className="field">
-              <label htmlFor="hud-enemy">Enemy Mid Laner</label>
+              <label htmlFor="hud-enemy">
+                {champ?.role === 'Jungle' ? 'Enemy Jungler' : `Enemy ${champ?.role ?? 'Mid'} Laner`}
+              </label>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
                 {enemyDd ? (
                   <img src={enemyDd.iconUrl} alt={enemyDd.name} className="champ-avatar" />
@@ -702,6 +706,50 @@ export function LiveHudView({
             </form>
           </section>
 
+          {/* Role awareness (general high-elo reminders for the current role) */}
+          {champ ? (
+            <section className="card card-accent-teal stack-sm">
+              <div className="card-header" style={{ marginBottom: 0 }}>
+                <h2 className="card-title">
+                  <Radio size={16} color="var(--teal)" aria-hidden="true" />
+                  {champ.role} Awareness
+                </h2>
+                <span className="pill pill-muted">Role fundamentals</span>
+              </div>
+              <ul className="rule-list">
+                {getRoleInsight(champ.role).hudReminders.map((r, i) => (
+                  <li key={i}>
+                    <span style={{ color: 'var(--teal)', fontWeight: 700 }}>•</span>
+                    <span>{r}</span>
+                  </li>
+                ))}
+              </ul>
+              <div className="stack-sm">
+                {getRoleInsight(champ.role).timings.map((t) => {
+                  const near = Math.abs(t.atSec - session.elapsedSec) <= 35;
+                  const past = session.elapsedSec > t.atSec + 35;
+                  return (
+                    <div
+                      key={t.atSec}
+                      className="info-block"
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: '0.75rem',
+                        opacity: past ? 0.6 : 1,
+                        borderColor: near ? 'var(--gold)' : undefined,
+                      }}
+                    >
+                      <span style={{ fontSize: '0.8rem' }}>{t.label}</span>
+                      <span className="pill pill-muted tabular">{formatGameTime(t.atSec)}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          ) : null}
+
           {/* Automated Cue Timeline */}
           <section className="card stack-sm">
             <div className="card-header" style={{ marginBottom: 0 }}>
@@ -713,7 +761,7 @@ export function LiveHudView({
             </div>
             <div className="stack-sm">
               {liveCues
-                .filter((c) => c.enabled)
+                .filter((c) => c.enabled && cueMatchesRole(c, champ?.role))
                 .map((cue) => {
                   const fired = session.triggeredCueIds.includes(cue.id);
                   return (

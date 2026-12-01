@@ -8,7 +8,9 @@ import {
   getDueMatchups,
   getDueScheduledReminders,
   getFirstItemWindowStatus,
+  mapRiotPositionToRole,
   parseGameTime,
+  updateRolePair,
 } from './disciplineEngine';
 import { SEED_CHAMPIONS, SEED_LIVE_CUES, SEED_MATCHUPS } from '../data/midPoolSeed';
 import type { GameReviewEntry, ScheduledReminder } from '../types/discipline';
@@ -160,5 +162,22 @@ describe('disciplineEngine', () => {
     expect(stats.streakCount).toBe(1);
     expect(stats.todayGamesCount).toBe(1);
     expect(stats.level6ExecutionRate).toBe(50);
+  });
+
+  it('enforces two distinct roles and filters live cues by active role', () => {
+    const swapped = updateRolePair({ primary: 'Mid', secondary: 'Jungle' }, 'primary', 'Jungle');
+    expect(swapped).toEqual({ primary: 'Jungle', secondary: 'Mid' });
+
+    const changed = updateRolePair({ primary: 'Mid', secondary: 'Jungle' }, 'secondary', 'Top');
+    expect(changed).toEqual({ primary: 'Mid', secondary: 'Top' });
+
+    expect(mapRiotPositionToRole('JUNGLE')).toBe('Jungle');
+    expect(mapRiotPositionToRole('MIDDLE')).toBe('Mid');
+
+    const midCuesAt90 = getDueLiveCues(SEED_LIVE_CUES, 90, [], 'Mid');
+    expect(midCuesAt90.map((c) => c.id)).toEqual(['cue-wave-1']);
+
+    const jgCuesAt90 = getDueLiveCues(SEED_LIVE_CUES, 90, [], 'Jungle');
+    expect(jgCuesAt90.map((c) => c.id)).toEqual(['cue-jg-first-clear']);
   });
 });

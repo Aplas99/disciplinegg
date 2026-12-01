@@ -1,3 +1,6 @@
+import type { MatchBuildTimelinePayload } from '../types/buildAnalysis';
+import type { SummonerRankedProfile } from '../types/discipline';
+
 export interface RiotStatus {
   apiKeyConfigured: boolean;
   keySource: string;
@@ -146,6 +149,88 @@ export async function fetchLatestMatchAudit(
     throw new Error('Match-V5 timeline audits run in the Tauri desktop app.');
   }
   return tauriInvoke<MatchAuditSummary>('fetch_latest_match_audit', {
+    puuid,
+    platform,
+  });
+}
+
+export async function fetchRecentMatchIds(
+  puuid: string,
+  platform: string,
+  count = 10
+): Promise<string[]> {
+  if (!isTauriRuntime()) {
+    throw new Error('Match-V5 history runs in the Tauri desktop app.');
+  }
+  return tauriInvoke<string[]>('fetch_recent_match_ids', {
+    puuid,
+    platform,
+    count,
+  });
+}
+
+export async function fetchMatchBuildTimeline(
+  puuid: string,
+  platform: string,
+  matchId?: string
+): Promise<MatchBuildTimelinePayload> {
+  if (!isTauriRuntime()) {
+    throw new Error('Match-V5 build timelines run in the Tauri desktop app.');
+  }
+  return tauriInvoke<MatchBuildTimelinePayload>('fetch_match_build_timeline', {
+    puuid,
+    platform,
+    matchId: matchId ?? null,
+  });
+}
+
+/** Paged Match-V5 IDs (newest first, up to 100 per page). queue 420 = Ranked Solo/Duo. */
+export async function fetchMatchIdsPage(
+  puuid: string,
+  platform: string,
+  options: { start?: number; count?: number; queue?: number } = {}
+): Promise<string[]> {
+  if (!isTauriRuntime()) {
+    throw new Error('Match-V5 history runs in the Tauri desktop app.');
+  }
+  return tauriInvoke<string[]>('fetch_match_ids_page', {
+    puuid,
+    platform,
+    start: options.start ?? 0,
+    count: options.count ?? 100,
+    queue: options.queue ?? null,
+  });
+}
+
+/**
+ * Downloads a match's build timeline only if `puuid` played `championName` (Data Dragon id,
+ * e.g. "Graves"). Resolves to null for other champions, which costs a single API request.
+ */
+export async function fetchChampionMatchTimeline(
+  puuid: string,
+  platform: string,
+  matchId: string,
+  championName: string
+): Promise<MatchBuildTimelinePayload | null> {
+  if (!isTauriRuntime()) {
+    throw new Error('Match-V5 build timelines run in the Tauri desktop app.');
+  }
+  return tauriInvoke<MatchBuildTimelinePayload | null>('fetch_champion_match_timeline', {
+    puuid,
+    platform,
+    matchId,
+    championName,
+  });
+}
+
+export async function fetchSummonerRankedProfile(
+  puuid: string,
+  platform: string
+): Promise<SummonerRankedProfile> {
+  if (!isTauriRuntime()) {
+    throw new Error('Summoner-V4 & League-V4 lookups run in the Tauri desktop app.');
+  }
+  return tauriInvoke<SummonerRankedProfile>('fetch_summoner_ranked_profile', {
     puuid,
     platform,
   });

@@ -31,6 +31,24 @@ export interface DDragonItemSummary {
   iconUrl: string;
 }
 
+export interface DDragonRuneSummary {
+  id: number;
+  key: string;
+  name: string;
+  iconUrl: string;
+}
+
+export interface DDragonRuneTree extends DDragonRuneSummary {
+  keystones: DDragonRuneSummary[];
+}
+
+export interface DDragonSummonerSpell {
+  id: string; // e.g. "SummonerFlash"
+  key: string;
+  name: string; // e.g. "Flash"
+  iconUrl: string;
+}
+
 export interface DDragonCatalog {
   version: string;
   champions: DDragonChampionSummary[];
@@ -38,10 +56,14 @@ export interface DDragonCatalog {
   byNormalizedName: Record<string, DDragonChampionSummary>;
   itemsById: Record<number, DDragonItemSummary>;
   itemsByNormalizedName: Record<string, DDragonItemSummary>;
+  runeTrees: DDragonRuneTree[];
+  summonerSpells: DDragonSummonerSpell[];
 }
 
 const DDRAGON_BASE = 'https://ddragon.leagueoflegends.com';
 const CACHE_KEY_PREFIX = 'disciplinegg.ddragon.catalog.';
+// Bump when the cached catalog shape changes so stale caches are discarded
+const CACHE_SCHEMA = 'v2';
 
 let memoryCatalog: DDragonCatalog | null = null;
 const memoryDetailCache = new Map<string, DDragonChampionDetail>();
@@ -64,7 +86,7 @@ export async function fetchDDragonCatalog(): Promise<DDragonCatalog> {
   const versions = (await versionsRes.json()) as string[];
   const version = versions[0];
 
-  const storageKey = `${CACHE_KEY_PREFIX}${version}`;
+  const storageKey = `${CACHE_KEY_PREFIX}${CACHE_SCHEMA}.${version}`;
   if (typeof window !== 'undefined') {
     try {
       const cached = window.localStorage.getItem(storageKey);
@@ -77,14 +99,50 @@ export async function fetchDDragonCatalog(): Promise<DDragonCatalog> {
     }
   }
 
-  const [champRes, itemRes] = await Promise.all([
+  const [champRes, itemRes, runeRes, summonerRes] = await Promise.all([
     fetch(`${DDRAGON_BASE}/cdn/${version}/data/en_US/champion.json`),
     fetch(`${DDRAGON_BASE}/cdn/${version}/data/en_US/item.json`),
+    fetch(`${DDRAGON_BASE}/cdn/${version}/data/en_US/runesReforged.json`),
+    fetch(`${DDRAGON_BASE}/cdn/${version}/data/en_US/summoner.json`),
   ]);
 
-  if (!champRes.ok || !itemRes.ok) {
-    throw new Error('Failed to download Data Dragon champion/item catalog');
+  if (!champRes.ok || !itemRes.ok || !runeRes.ok || !summonerRes.ok) {
+    throw new Error('Failed to download Data Dragon champion/item/rune/summoner catalog');
   }
+
+  const runeJson = (await runeRes.json()) as Array<{
+    id: number;
+    key: string;
+    name: string;
+    icon: string;
+    slots: Array<{ runes: Array<{ id: number; key: string; name: string; icon: string }> }>;
+  }>;
+  const summonerJson = (await summonerRes.json()) as {
+    data: Record<string, { id: string; key: string; name: string; modes?: string[]; image: { full: string } }>;
+  };
+
+  const runeTrees: DDragonRuneTree[] = runeJson.map((tree) => ({
+    id: tree.id,
+    key: tree.key,
+    name: tree.name,
+    iconUrl: `${DDRAGON_BASE}/cdn/img/${tree.icon}`,
+    keystones: (tree.slots[0]?.runes ?? []).map((r) => ({
+      id: r.id,
+      key: r.key,
+      name: r.name,
+      iconUrl: `${DDRAGON_BASE}/cdn/img/${r.icon}`,
+    })),
+  }));
+
+  const summonerSpells: DDragonSummonerSpell[] = Object.values(summonerJson.data)
+    .filter((sp) => !sp.modes || sp.modes.includes('CLASSIC'))
+    .map((sp) => ({
+      id: sp.id,
+      key: sp.key,
+      name: sp.name,
+      iconUrl: `${DDRAGON_BASE}/cdn/${version}/img/spell/${sp.image.full}`,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 
   const champJson = (await champRes.json()) as {
     data: Record<
@@ -148,6 +206,8 @@ export async function fetchDDragonCatalog(): Promise<DDragonCatalog> {
     byNormalizedName,
     itemsById,
     itemsByNormalizedName,
+    runeTrees,
+    summonerSpells,
   };
 
   memoryCatalog = catalog;

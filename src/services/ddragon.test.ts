@@ -87,6 +87,8 @@ const mockCatalog: DDragonCatalog = {
       iconUrl: 'https://ddragon.leagueoflegends.com/cdn/15.22.1/img/item/3118.png',
     },
   },
+  runeTrees: [],
+  summonerSpells: [],
 };
 
 describe('ddragon helpers', () => {

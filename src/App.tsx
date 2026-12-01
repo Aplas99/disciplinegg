@@ -1,4 +1,5 @@
 import {
+  Activity,
   Bell,
   BookOpen,
   LayoutDashboard,
@@ -8,15 +9,19 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ChampionsView } from './components/ChampionsView';
+import { CompareAnalysisPanel } from './components/CompareAnalysisPanel';
 import { DashboardView } from './components/DashboardView';
 import { LiveHudView } from './components/LiveHudView';
+import { MatchBuildAnalysisPanel } from './components/MatchBuildAnalysisPanel';
 import { MatchupsView } from './components/MatchupsView';
 import { NotificationsView } from './components/NotificationsView';
 import { PostGameReviewModal } from './components/PostGameReviewModal';
 import { ToastStack } from './components/ToastStack';
+import { REFERENCE_BUILD_MATCHES } from './data/sampleBuildMatches';
 import { useDDragonCatalog } from './hooks/useDDragon';
 import { useDisciplineStore } from './hooks/useDisciplineStore';
 import { isTauriRuntime } from './services/tauriBridge';
+import type { MatchBuildTimelinePayload } from './types/buildAnalysis';
 import type { AppView } from './types/discipline';
 import { formatGameTime, getDueMatchups } from './utils/disciplineEngine';
 import { installFormAriaSync } from './utils/formAriaSync';
@@ -25,6 +30,10 @@ export default function App() {
   const { catalog } = useDDragonCatalog();
   const store = useDisciplineStore(catalog);
   const [view, setView] = useState<AppView>('dashboard');
+  const [buildMatches, setBuildMatches] = useState<MatchBuildTimelinePayload[]>(
+    () => REFERENCE_BUILD_MATCHES
+  );
+  const [buildsTab, setBuildsTab] = useState<'match' | 'compare'>('match');
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const [prefillMatchup, setPrefillMatchup] = useState<{
     myChampionId: string;
@@ -68,6 +77,12 @@ export default function App() {
       icon: <LayoutDashboard size={17} aria-hidden="true" />,
     },
     {
+      id: 'builds',
+      label: 'Build & WPA',
+      icon: <Activity size={17} aria-hidden="true" />,
+      badge: `${buildMatches.length}`,
+    },
+    {
       id: 'live',
       label: 'Live Game HUD',
       icon: <Radio size={17} aria-hidden="true" />,
@@ -108,7 +123,10 @@ export default function App() {
           </div>
           <div>
             <div className="brand-name">DisciplineGG</div>
-            <div className="brand-sub">{desktopMode ? 'Desktop Rust HUD' : 'Mid Lane Fundamentals'}</div>
+            <div className="brand-sub">
+              {store.state.rolePreferences.primary} &amp; {store.state.rolePreferences.secondary}
+              {desktopMode ? ' • Desktop' : ''}
+            </div>
           </div>
         </div>
 
@@ -179,11 +197,19 @@ export default function App() {
       <main className="main-area">
         {view === 'dashboard' ? (
           <DashboardView
-            champions={store.state.champions}
             matchups={store.state.matchups}
             reviews={store.state.reviews}
+            buildMatches={buildMatches}
+            onAddSyncedMatch={(match) => {
+              setBuildMatches((prev) => [
+                match,
+                ...prev.filter((m) => m.matchId !== match.matchId),
+              ]);
+            }}
             catalog={catalog}
             linkedAccount={store.state.linkedRiotAccount}
+            rankedProfile={store.state.rankedProfile}
+            lpHistory={store.state.lpHistory ?? []}
             riotStatus={store.riotStatus}
             riotBusy={store.riotBusy}
             riotError={store.riotError}
@@ -192,6 +218,7 @@ export default function App() {
             onEnableNotifications={() => void store.enableBrowserNotifications()}
             onLinkRiotAccount={store.linkRiotAccount}
             onUnlinkRiotAccount={store.unlinkRiotAccount}
+            onSyncRankedProfile={store.syncRankedProfile}
             onDetectLiveMatch={async () => {
               const found = await store.detectLiveSpectatorMatch();
               if (found) setView('live');
@@ -201,13 +228,49 @@ export default function App() {
               if (audit) setReviewModalOpen(true);
             }}
             onNavigate={setView}
-            onLaunchMatchup={launchInHud}
-            onReviewMatchup={store.markMatchupReviewed}
             onOpenPostGameModal={() => {
               store.setLastAudit(null);
               setReviewModalOpen(true);
             }}
           />
+        ) : null}
+
+        {view === 'builds' ? (
+          <div className="stack-md">
+            <div className="segmented" role="group" aria-label="Build analysis mode">
+              <button
+                type="button"
+                className={buildsTab === 'match' ? 'active' : ''}
+                aria-pressed={buildsTab === 'match'}
+                onClick={() => setBuildsTab('match')}
+              >
+                Match WPA
+              </button>
+              <button
+                type="button"
+                className={buildsTab === 'compare' ? 'active' : ''}
+                aria-pressed={buildsTab === 'compare'}
+                onClick={() => setBuildsTab('compare')}
+              >
+                Compare players
+              </button>
+            </div>
+            {buildsTab === 'match' ? (
+              <MatchBuildAnalysisPanel
+                matches={buildMatches}
+                onAddSyncedMatch={(match) => {
+                  setBuildMatches((prev) => [
+                    match,
+                    ...prev.filter((m) => m.matchId !== match.matchId),
+                  ]);
+                }}
+                catalog={catalog}
+                linkedAccount={store.state.linkedRiotAccount}
+              />
+            ) : (
+              <CompareAnalysisPanel catalog={catalog} linkedAccount={store.state.linkedRiotAccount} />
+            )}
+          </div>
         ) : null}
 
         {view === 'live' ? (
@@ -233,12 +296,19 @@ export default function App() {
         {view === 'champions' ? (
           <ChampionsView
             champions={store.state.champions}
+            rolePreferences={store.state.rolePreferences}
             catalog={catalog}
             onUpsertChampion={store.upsertChampion}
             onDeleteChampion={store.deleteChampion}
+            onCreateProfile={store.ensureChampionProfile}
             onLaunchChampion={(championId) => {
               const firstMatchup = store.state.matchups.find((m) => m.myChampionId === championId);
-              launchInHud(championId, firstMatchup?.enemyChampionName ?? 'Zed', firstMatchup?.id);
+              const champ = store.state.champions.find((c) => c.id === championId);
+              launchInHud(
+                championId,
+                firstMatchup?.enemyChampionName ?? (champ?.role === 'Jungle' ? 'Lee Sin' : 'Zed'),
+                firstMatchup?.id
+              );
             }}
           />
         ) : null}
@@ -247,6 +317,7 @@ export default function App() {
           <MatchupsView
             champions={store.state.champions}
             matchups={store.state.matchups}
+            rolePreferences={store.state.rolePreferences}
             catalog={catalog}
             prefillNewMatchup={prefillMatchup}
             onClearPrefill={() => setPrefillMatchup(null)}

@@ -506,8 +506,19 @@ export const SEED_LIVE_CUES: LiveCueRule[] = [
     label: 'Wave 1 Plan & Level 1 Discipline',
     triggerAtSec: 90, // 01:30
     category: 'wave',
+    roles: ['Mid'],
     message: 'Minions arriving! Execute your Level 1–3 wave script and preserve HP.',
     voiceText: 'Minions spawning. Execute your level one wave plan.',
+    enabled: true,
+  },
+  {
+    id: 'cue-jg-first-clear',
+    label: 'First Clear & Pathing Direction',
+    triggerAtSec: 90, // 01:30
+    category: 'wave',
+    roles: ['Jungle'],
+    message: 'Camps spawning! Track enemy jungler start, kite camps efficiently, and commit to your first-clear path.',
+    voiceText: 'Camps spawning. Track enemy jungler start and execute your first clear cleanly.',
     enabled: true,
   },
   {
@@ -515,8 +526,19 @@ export const SEED_LIVE_CUES: LiveCueRule[] = [
     label: 'Jungle Gank & Scuttle Check',
     triggerAtSec: 195, // 03:15
     category: 'objective',
+    roles: ['Mid'],
     message: '3:15 Jungle clear finishes! Drop river/raptor ward and lean toward your warded side.',
     voiceText: 'Three fifteen. Track enemy jungler and lean to your warded side.',
+    enabled: true,
+  },
+  {
+    id: 'cue-jg-scuttle',
+    label: 'Scuttle Crab & Lane Prio Check',
+    triggerAtSec: 195, // 03:15
+    category: 'objective',
+    roles: ['Jungle'],
+    message: '3:15 Scuttle spawns at 3:30! Check adjacent lane wave states before contesting — trade opposite Scuttle or invade if lanes lack prio.',
+    voiceText: 'Three fifteen. Check lane priority before contesting Scuttle.',
     enabled: true,
   },
   {
@@ -524,6 +546,7 @@ export const SEED_LIVE_CUES: LiveCueRule[] = [
     label: 'Level 6 Spike Imminent (Wave 5 → 6)',
     triggerAtSec: 295, // 04:55
     category: 'level6',
+    roles: ['Mid'],
     message: 'Level 6 hits on Wave 6 first melee (~5:25)! Check XP bar, prep lethal or respect enemy Flash+R.',
     voiceText: 'Level six power spike incoming on next wave. Check wave state and respect lethal range.',
     enabled: true,
@@ -533,8 +556,19 @@ export const SEED_LIVE_CUES: LiveCueRule[] = [
     label: 'Level 6 Power Spike Window Live',
     triggerAtSec: 330, // 05:30
     category: 'level6',
+    roles: ['Mid'],
     message: 'Level 6 window is LIVE. Press [6] to log your spike and execute your matchup Level 6 rule.',
     voiceText: 'Level six window live. Follow your matchup ultimate rule.',
+    enabled: true,
+  },
+  {
+    id: 'cue-jg-lvl6-tempo',
+    label: '2nd Clear Respawn & Level 6 Tempo',
+    triggerAtSec: 330, // 05:30
+    category: 'level6',
+    roles: ['Jungle'],
+    message: '2nd-cycle camps are up! Clear on spawn to hit Level 6 cleanly before forcing Voidgrubs or Dragon skirmishes.',
+    voiceText: 'Second cycle camps up. Secure level six cleanly before forcing an objective fight.',
     enabled: true,
   },
   {
@@ -542,7 +576,7 @@ export const SEED_LIVE_CUES: LiveCueRule[] = [
     label: 'First Item Gold & Reset Discipline',
     triggerAtSec: 570, // 09:30
     category: 'first-item',
-    message: 'Approaching 1st item completion (~2600–3000g). Do NOT fight on unspent gold — shove cannon wave, recall, buy, then press [I]!',
+    message: 'Approaching 1st item completion (~2600–3000g). Do NOT fight on unspent gold — clear/shove cleanly, recall, buy, then press [I]!',
     voiceText: 'First item check. Do not take a fight sitting on unspent gold. Find a clean recall and press I when bought.',
     enabled: true,
   },
@@ -561,7 +595,7 @@ export const SEED_REMINDERS: ScheduledReminder[] = [
   {
     id: 'rem-pre-session',
     title: 'Pre-Queue Matchup & Tilt Check',
-    message: 'Review 2 due Mid matchups and commit to your 3-game discipline block before queuing ranked.',
+    message: 'Review 2 due Mid/Jungle matchups and commit to your 3-game discipline block before queuing ranked.',
     kind: 'daily-time',
     timeOfDay: '19:00',
     category: 'warmup',
@@ -570,7 +604,7 @@ export const SEED_REMINDERS: ScheduledReminder[] = [
   {
     id: 'rem-matchup-drill',
     title: 'Spaced-Repetition Matchup Drill',
-    message: '5-minute recall quiz: visualize Level 6 and First Item windows for your weakest Mid matchups.',
+    message: '5-minute recall quiz: visualize Level 6 and First Item windows for your weakest Mid & Jungle matchups.',
     kind: 'daily-time',
     timeOfDay: '13:00',
     category: 'matchup-drill',
@@ -663,8 +697,8 @@ export const INITIAL_DISCIPLINE_STATE: DisciplineState = {
     {
       id: 'notif-welcome',
       createdAt: hoursAgo(1),
-      title: 'DisciplineGG Ready — Mid Lane Fundamentals Loaded',
-      body: '7 Mid champion profiles, 8 matchup sheets, and 6 live match cues are ready. Enable Browser Notifications to receive second-monitor alerts.',
+      title: 'DisciplineGG Ready — Mid & Jungle Fundamentals Loaded',
+      body: 'Dual-role Mid + Jungle accountability is active with champion profiles, matchup sheets, and role-aware live match cues.',
       severity: 'info',
       read: false,
       source: 'system',
@@ -676,6 +710,10 @@ export const INITIAL_DISCIPLINE_STATE: DisciplineState = {
     voiceEnabled: false,
     volume: 0.65,
     themePreference: 'dark',
+  },
+  rolePreferences: {
+    primary: 'Mid',
+    secondary: 'Jungle',
   },
   dailyGoalGames: 3,
 };

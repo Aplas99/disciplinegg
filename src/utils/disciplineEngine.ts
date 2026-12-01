@@ -1,11 +1,46 @@
 import type {
   ChampionProfile,
   GameReviewEntry,
+  LaneRole,
   LiveCueRule,
   MatchupNote,
   PillarRating,
+  RolePreferences,
   ScheduledReminder,
 } from '../types/discipline';
+
+export const ALL_LANE_ROLES: LaneRole[] = ['Mid', 'Jungle', 'Top', 'ADC', 'Support'];
+
+export function mapRiotPositionToRole(position?: string): LaneRole {
+  const norm = (position ?? '').trim().toUpperCase();
+  if (norm === 'JUNGLE' || norm === 'JG') return 'Jungle';
+  if (norm === 'TOP') return 'Top';
+  if (norm === 'BOTTOM' || norm === 'BOT' || norm === 'ADC') return 'ADC';
+  if (norm === 'UTILITY' || norm === 'SUPPORT' || norm === 'SUP') return 'Support';
+  return 'Mid';
+}
+
+export function updateRolePair(
+  current: RolePreferences,
+  slot: 'primary' | 'secondary',
+  nextRole: LaneRole
+): RolePreferences {
+  if (slot === 'primary') {
+    if (nextRole === current.secondary) {
+      return { primary: nextRole, secondary: current.primary };
+    }
+    return { primary: nextRole, secondary: current.secondary };
+  }
+  if (nextRole === current.primary) {
+    return { primary: current.secondary, secondary: nextRole };
+  }
+  return { primary: current.primary, secondary: nextRole };
+}
+
+export function cueMatchesRole(cue: LiveCueRule, activeRole?: LaneRole): boolean {
+  if (!activeRole || !cue.roles || cue.roles.length === 0) return true;
+  return cue.roles.includes(activeRole);
+}
 
 export const PILLAR_POINTS: Record<PillarRating, number> = {
   executed: 25,
@@ -52,13 +87,15 @@ export function getDisciplineGrade(score: number): {
 export function getDueLiveCues(
   cues: LiveCueRule[],
   elapsedSec: number,
-  alreadyTriggeredIds: string[]
+  alreadyTriggeredIds: string[],
+  activeRole?: LaneRole
 ): LiveCueRule[] {
   const triggered = new Set(alreadyTriggeredIds);
   return cues
     .filter(
       (cue) =>
         cue.enabled &&
+        cueMatchesRole(cue, activeRole) &&
         !triggered.has(cue.id) &&
         elapsedSec >= cue.triggerAtSec &&
         elapsedSec <= cue.triggerAtSec + 15
