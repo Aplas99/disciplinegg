@@ -59,8 +59,8 @@ DisciplineGG is built as a **desktop-first Tauri v2 + Rust application**, with t
 - Post-Game Discipline Review `<dialog>` grading 4 fundamental pillars independently of Win/Loss and auto-appending lessons to Matchup Notes.
 - Synthesized Web Audio chimes, optional Web Speech voice callouts, top-layer `popover="manual"` toasts, spaced-repetition matchup review scheduler, and 7 passing Vitest unit tests.
 
-### In Progress Now (v1.5 Desktop + Riot API Core)
-- **Tauri v2 + Rust Desktop Shell (`src-tauri/`)** with native OS notifications.
+### Completed in v1.5 (Desktop + Riot API Core + Champion Guide Profiles)
+- **Tauri v2 + Rust Desktop Shell (`src-tauri/`)** with native OS notifications and macOS/Windows parity CI.
 - **Data Dragon Integration (`src/services/ddragon.ts`)**: All ~170 champions, official portraits, exact Q/W/E/R cooldowns, and live patch item gold costs + icons.
 - **Rust Riot API Commands (`src-tauri/src/riot.rs`)**:
   - `Account-V1` Riot ID linking (`GameName#TAG` → `puuid`).
@@ -68,6 +68,10 @@ DisciplineGG is built as a **desktop-first Tauri v2 + Rust application**, with t
   - `Match-V5 + Timeline` post-game discipline auditor (exact Level 6 race timestamp, 1st-item completion + 2:30 fight window conversion, and unspent-gold death detection).
 - **Rust Local Live Client Poller (`src-tauri/src/live_client.rs`)**:
   - Streams live `gameTime`, `level`, `currentGold`, `items`, and `allPlayers` from `https://127.0.0.1:2999/liveclientdata/allgamedata` directly into `LiveHudView`.
+- **Akali Champion Profile & Matchup Sheets (Pobelter Season 16 Guide)**:
+  - Added full **Akali** (`The Rogue Assassin`) champion profile to [`src/data/midPoolSeed.ts`](src/data/midPoolSeed.ts) covering Electrocute + Ignite runes, Doran's Ring vs Doran's Shield starts (2-Q caster clear at Level 5), outward passive ring mechanics, W shroud energy/aggro/zoning, E creep-flip trades, max-range `R1->E1` vs reliable `R1+Q->W` combos, `Q-Flash` burst, **Hextech Gunblade (3000g) + Sorc Shoes** 1st-item fight window, on-curve Shadowflame/Stormsurge/Zhonya's/Void transitions, and bounty-protection discipline rules.
+  - Added **Akali vs Orianna** and **Akali vs Syndra** matchup sheets to [`src/data/midPoolSeed.ts`](src/data/midPoolSeed.ts) (pool expanded to 7 Mid champion profiles and 8 matchup sheets).
+  - Added one-time seed migration (`mergeNewSeedEntities` + `disciplinegg.seedSync.v1`) in [`src/services/storage.ts`](src/services/storage.ts) with unit tests in [`src/services/storage.test.ts`](src/services/storage.test.ts) so newly seeded champion profiles and matchups automatically merge into existing saved `localStorage` states (and upgrade untouched Data Dragon stubs) without resurrecting user-deleted champions.
 
 ---
 

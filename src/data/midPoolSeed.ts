@@ -270,6 +270,59 @@ export const SEED_CHAMPIONS: ChampionProfile[] = [
     ],
     updatedAt: nowIso,
   },
+  {
+    id: 'akali',
+    name: 'Akali',
+    title: 'The Rogue Assassin',
+    role: 'Mid',
+    archetype: 'AP Assassin / Backline Diver',
+    accentColor: '#10b981',
+    masteryLevel: 3,
+    winCondition:
+      'Snowball early with Electrocute + Ignite into Hextech Gunblade + Sorc Shoes, abuse solo-AP flat pen (Shadowflame) to delete immobile squishy backlines (Jhin, Ashe, Jinx, MF), and protect your bounty instead of overforcing.',
+    levels1to5Plan:
+      'Run Electrocute + Sudden Impact + Grizzly Mementos + Ultimate Hunter with Resolve secondary (Bone Plating vs melee / Unflinching vs CC / Overgrowth; double adaptive + flat HP). Start Doran’s Ring (or Doran’s Shield vs heavy poke like Orianna/Syndra/Trist) — D-Ring lets you 2-Q casters at Level 5 and heals energy users. Play patient Level 1, weave Level 2–3 Q + outward passive auto trades (W drops minion aggro & refills energy), and vs ranged mages E1 backward onto a melee creep -> Q + W + Passive Auto -> E2 out.',
+    keyCooldowns: [
+      'W Twilight Shroud: 20s Rank 1 (costly CD — restores energy, breaks creep aggro, zones backline)',
+      'E Shuriken Flip: 16s Rank 1 (1.1 AP ratio — hold patiently; can tag W shroud or creeps to engage/juke)',
+      'R Perfect Execution: 100s Rank 1 (2.5s lockout before R2 execute — take Ultimate Hunter)',
+    ],
+    level6Spike: {
+      archetype: 'Kill Threat',
+      powerRating: 5,
+      typicalTimingSec: 325,
+      waveCondition:
+        'Hit Level 6 on Wave 6 first melee (~5:25) with Ignite ready. Freeze/thin to force enemy forward or crash to roam bot/skirmish, and swap to Oracle Lens (Sweeper) post-6.',
+      lethalThreshold:
+        '70–80% HP solo with Electrocute + Ignite (near 100-0 if max-range R1->E1 lands). Instant surprise burst: Q-Flash + Gunblade + Ignite immediately procs Electrocute.',
+      executionCombo:
+        'Max-range: R1 -> E1 mid-dash -> step out for passive -> E2 -> Q -> Passive Auto -> W (stall 2.5s) -> Q + Auto -> R2 execute. Reliable (close/strafing): R1+Q -> W -> Gunblade + Passive Auto -> hold E patiently -> R2.',
+      respectRule:
+        'Never force R1->E1 at mid-range or against perpendicular strafing (missing E wastes your burst and strands you far away). Respect true-sight reveals (Lulu E, TF R, Karma W, Kai’Sa W, Morgana R) and heavy shroud AoE (Lillia, Karthus, Swain, Vlad).',
+    },
+    firstItemWindow: {
+      itemName: 'Hextech Gunblade',
+      goldCost: 3000,
+      componentSpike:
+        'Hextech Alternator (1100g) + Amp Tome first (Vamp Scepter secondary); rush Sorc Shoes early in high-roam games (only Mercs vs extreme double AP + heavy CC like Syndra + Lillia)',
+      targetTimingSec: 645,
+      windowDurationSec: 165,
+      fightCondition:
+        'Hextech Gunblade + Sorc Shoes (plus Dark Seal if ahead) unlocks huge early burst, sustain, and guaranteed chase/Electrocute burst. Dive immobile carries, drop W shroud to stall the 2.5s R2 timer and zone their backline, then pivot into Shadowflame -> Zhonya’s / Void Staff.',
+      objectivePriority:
+        'Swap to Sweeper post-6, mirror enemy side/roam pressure, and flank fog-of-war chokes around 2nd Dragon / Voidgrubs before enemies stack MR.',
+      resetDisciplineRule:
+        'Build on curve — never walk out of base sitting on 1,000g unspent (buy Alternator/Sorc Shoes, or flex Stormsurge 2nd if short of Rod for Shadowflame; never sell D-Ring early just to force Gunblade). Protect your bounty when ahead.',
+    },
+    disciplineRules: [
+      'Step OUTWARD away from the target to cross your passive ring faster, then dart back in with the 40% MS empowered auto.',
+      'Be patient with E (Shuriken Flip) — Akali has enough damage without forcing low-percentage E1s; open R1->Q->W and hold E for a clean punish or finisher.',
+      'Use W shroud to drop minion aggro in lane or stall the 2.5s R2 lockout while threatening the entire backline.',
+      'Use Q-Flash (never Flash-Q) + Gunblade + Ignite for instant undodgeable Electrocute burst.',
+      'When snowballing with a bounty, never coinflip into a 5-man collapse — play disciplined and let desperate enemies walk into you.',
+    ],
+    updatedAt: nowIso,
+  },
 ];
 
 export const SEED_MATCHUPS: MatchupNote[] = [
@@ -398,6 +451,52 @@ export const SEED_MATCHUPS: MatchupNote[] = [
     ],
     lastReviewedAt: hoursAgo(24),
     nextReviewAt: daysFromNow(1),
+  },
+  {
+    id: 'akali-vs-orianna',
+    myChampionId: 'akali',
+    enemyChampionName: 'Orianna',
+    enemyRole: 'Mid',
+    threatTier: 'Favored',
+    confidence: 3,
+    runeAndSummonerSetup:
+      'Electrocute + Sudden Impact + Ultimate Hunter + Resolve (Overgrowth/Second Wind — she pokes Bone Plating off easily) + Ignite. Start Doran’s Shield for safe lane or Doran’s Ring to 2-Q casters at Level 5 and snowball.',
+    levels1to5Script:
+      'Play patient Level 1 and avoid eating free Q+Auto poke. From Level 3–5, bridge her range gap by casting E1 backward onto a melee minion -> Q + W shroud + Passive Auto -> E2 back to the creep.',
+    level6Comparison:
+      'Huge Akali kill angle into an immobile mage. Open reliably with R1+Q -> W shroud (dodge Ball/Shockwave timing while stalling 2.5s) -> weave outward passive autos -> hold E1 patiently -> R2 execute.',
+    firstItemComparison:
+      'Hextech Gunblade + Sorc Shoes (flat pen) lets you one-shot Orianna on any side-lane or river flank before she finishes Zhonya’s/MR. Only consider Merc Treads if paired with an AP CC jungler like Lillia.',
+    keyPunishWindow:
+      'Whenever Orianna uses Q+W to clear the wave or steps forward without Ball on herself, immediately punish with creep-E trade or Level 6 R1 all-in.',
+    personalLessons: [
+      'Using E1 backward onto a melee minion solves the spacing gap against disciplined Orianna players.',
+    ],
+    lastReviewedAt: hoursAgo(48),
+    nextReviewAt: hoursAgo(1), // Due now for spaced repetition
+  },
+  {
+    id: 'akali-vs-syndra',
+    myChampionId: 'akali',
+    enemyChampionName: 'Syndra',
+    enemyRole: 'Mid',
+    threatTier: 'Skill',
+    confidence: 3,
+    runeAndSummonerSetup:
+      'Electrocute + Sudden Impact + Ultimate Hunter + Resolve (Unflinching vs stun / Overgrowth — avoid Bone Plating since she pops it easily) + Ignite. Doran’s Shield is safe; Doran’s Ring unlocks 2-Q caster clear at Level 5.',
+    levels1to5Script:
+      'Respect her Level 1–2 Q harass and preserve HP. Bait Scatter the Weak (E, 17s CD) with shroud movement speed or E1 creep-gap-close trades, then step outward for fast passive autos.',
+    level6Comparison:
+      'Do NOT blindly R1->E1 straight into Syndra E knockback. Open R1+Q into W shroud to force or dodge Scatter the Weak, stall the 2.5s R2 lockout inside stealth, then run her down with Gunblade/Ignite + R2.',
+    firstItemComparison:
+      'Stick to Sorc Shoes + Hextech Gunblade + Shadowflame unless facing extreme double AP + CC (e.g., Syndra + Lillia) where Merc Treads become justifiable. Use Sweeper to ambush her immobile rotations.',
+    keyPunishWindow:
+      'Syndra E (17s CD) is her only peel. The second she whiffs E, she has zero dashes to survive Akali R1->Q->W->E->R2.',
+    personalLessons: [
+      'Sorc Shoes beat Merc Treads in solo Q unless enemy mid+jungle is double AP heavy CC — early flat pen secures the snowball.',
+    ],
+    lastReviewedAt: hoursAgo(12),
+    nextReviewAt: daysFromNow(2),
   },
 ];
 
@@ -565,7 +664,7 @@ export const INITIAL_DISCIPLINE_STATE: DisciplineState = {
       id: 'notif-welcome',
       createdAt: hoursAgo(1),
       title: 'DisciplineGG Ready — Mid Lane Fundamentals Loaded',
-      body: '6 Mid champion profiles, 6 matchup sheets, and 6 live match cues are ready. Enable Browser Notifications to receive second-monitor alerts.',
+      body: '7 Mid champion profiles, 8 matchup sheets, and 6 live match cues are ready. Enable Browser Notifications to receive second-monitor alerts.',
       severity: 'info',
       read: false,
       source: 'system',
